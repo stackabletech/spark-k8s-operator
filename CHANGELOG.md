@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `SparkApplication`, `SparkHistoryServer` or `SparkConnectServer` with a non-ASCII
+  `spec.image.productVersion` or custom image tag no longer crashes the operator. Resolving the
+  product image panicked when it truncated the version label at a byte inside a multi-byte
+  character, which put the operator into `CrashLoopBackOff` and stopped the reconciliation of all
+  Spark objects until the object was deleted. The object is now rejected with a reconciliation
+  error ([#818]).
+
+[#818]: https://github.com/stackabletech/spark-k8s-operator/pull/818
+
 ## [26.11.0] - 2026-11-20
 
 ## [26.11.0-rc1] - 2026-11-19

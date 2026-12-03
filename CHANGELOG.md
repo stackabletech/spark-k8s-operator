@@ -4,8 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `stackable-operator` to 0.123.0 ([#818]).
+
 ### Fixed
 
+- Fresh `SparkConnectServer`s created with `clusterOperation.reconciliationPaused` set to `true` no
+  longer put the operator into an endless reconciliation loop ([#818]).
 - A `SparkApplication`, `SparkHistoryServer` or `SparkConnectServer` with a non-ASCII
   `spec.image.productVersion` or custom image tag no longer crashes the operator. Resolving the
   product image panicked when it truncated the version label at a byte inside a multi-byte

@@ -18,7 +18,18 @@ Overriding `FILE_LOG_DIRECTORY` with `envOverrides` therefore changes how these 
 The agent only collects files one level below `/stackable/log`, so a sibling directory such as `/stackable/log/spark` relabels the events instead of dropping them, while any deeper or shallower path stops the aggregation.
 A path outside `/stackable/log` also leaves the size-capped log volume.
 
-The `containerdebug` process can be configured or turned off as described in xref:concepts:observability/containerdebug.adoc#configuration[]: per role and role group for the history server, in `spec.server.config` for the Spark Connect server, and per role (`job`, `driver` and `executor`) for SparkApplications and SparkApplicationTemplates.
+The `containerdebug` process runs by default.
+It can be configured or turned off as described in xref:concepts:observability/containerdebug.adoc#configuration[]: per role and role group for the history server, in `spec.server.config` for the Spark Connect server, and per role (`job`, `driver` and `executor`) for SparkApplications and SparkApplicationTemplates.
+The following turns it off for the history server:
+
+[source,yaml]
+----
+spec:
+  nodes:
+    config:
+      containerdebug:
+        enabled: false
+----
 
 NOTE: The Spark Connect executors do not run `containerdebug`.
 
@@ -38,8 +49,6 @@ spec:
     roleGroups:
       default:
         config:
-          containerdebug:
-            enabled: true
           logging:
             enableVectorAgent: true # <2>
             containers:

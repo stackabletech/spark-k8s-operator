@@ -22,8 +22,6 @@ The `containerdebug` process can be configured or turned off as described in xre
 
 NOTE: The Spark Connect executors do not run `containerdebug`.
 
-NOTE: In the `client` mode of a SparkApplication, the driver runs in the `spark-submit` Pod, so its `containerdebug` process is configured with the `job` role.
-
 == History server
 
 The following snippet shows how to configure log aggregation for the history server:
@@ -41,7 +39,7 @@ spec:
       default:
         config:
           containerdebug:
-            enabled: false
+            enabled: true
           logging:
             enableVectorAgent: true # <2>
             containers:

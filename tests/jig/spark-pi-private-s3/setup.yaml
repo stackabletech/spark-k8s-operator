@@ -1,0 +1,26 @@
+#
+# The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
+# once would otherwise share one object. Upstream's Secret also carries a `timeout: 240`, a kuttl
+# key that means nothing on a Secret, and is left out.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-credentials
+  labels:
+    secrets.stackable.tech/class: s3-creds-{{ namespace }}
+stringData:
+  accessKey: minioAccessKey
+  secretKey: minioSecretKey
+  # The Bitnami chart reads the root credentials from these two keys.
+  root-user: minioAccessKey
+  root-password: minioSecretKey
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: s3-creds-{{ namespace }}
+spec:
+  backend:
+    k8sSearch:
+      searchNamespace:
+        pod: {}

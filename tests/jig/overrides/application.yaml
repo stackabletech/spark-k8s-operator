@@ -1,0 +1,129 @@
+# Migrated from 10-deploy-spark-app.yaml.j2.
+#
+# `check_overrides.py` runs as the driver and has a task on the executor report what it sees. It
+# exits non-zero on any mismatch, and the operator copies the driver's exit into the phase.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: override-sa
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: override-sa-binding
+subjects:
+  - kind: ServiceAccount
+    name: override-sa
+roleRef:
+  kind: ClusterRole
+  name: spark-k8s-clusterrole
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: check-overrides
+data:
+  check_overrides.py:
+    $jig/fromFile: check_overrides.py
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: overrides
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/check_overrides.py"
+  env:
+    - name: TEST_SPARK_VAR_0
+      value: ORIGINAL
+    - name: TEST_SPARK_VAR_1
+      value: DONOTREPLACE
+  job:
+    envOverrides: &envOverrides
+      TEST_SPARK_VAR_0: REPLACED
+    configOverrides:
+      security.properties:
+        test.job.securityProperties: test
+      spark-env.sh:
+        TEST_JOB_SPARK_ENV_SH: TEST
+    podOverrides:
+      spec:
+        serviceAccountName: override-sa
+        containers:
+          - name: spark-submit
+            resources:
+              requests:
+                cpu: 500m
+                memory: 512Mi
+              limits:
+                cpu: 1500m
+                memory: 1024Mi
+  driver:
+    envOverrides: *envOverrides
+    configOverrides:
+      security.properties:
+        test.driver.securityProperties: test
+      spark-env.sh:
+        TEST_DRIVER_SPARK_ENV_SH: TEST
+    podOverrides:
+      spec:
+        serviceAccountName: override-sa
+        containers:
+          - name: spark
+            resources:
+              requests:
+                cpu: 500m
+                memory: 512Mi
+              limits:
+                cpu: 1500m
+                memory: 1024Mi
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  executor:
+    replicas: 1
+    envOverrides: *envOverrides
+    configOverrides:
+      security.properties:
+        test.executor.securityProperties: test
+      spark-env.sh:
+        TEST_EXECUTOR_SPARK_ENV_SH: TEST
+    podOverrides:
+      spec:
+        serviceAccountName: override-sa
+        containers:
+          - name: spark
+            resources:
+              requests:
+                cpu: 500m
+                memory: 512Mi
+              limits:
+                cpu: 1500m
+                memory: 1024Mi
+    config:
+      logging:
+        enableVectorAgent: false
+  volumes:
+    - name: script
+      configMap:
+        name: check-overrides
+---
+# Either terminal phase. `overrides.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: overrides
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

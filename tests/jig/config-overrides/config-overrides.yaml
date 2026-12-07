@@ -1,0 +1,40 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/config-overrides.
+#
+# The claim: `configOverrides` for `spark-env.sh` and `security.properties` reach the process they
+# are declared for, also when a custom log configuration replaces the operator's ConfigMap.
+#
+# `check-config-overrides.py` is the test. It runs as the driver, reads the driver's overrides from
+# its own environment and JVM, and has tasks on the executor report theirs. A failed assertion exits
+# non-zero, but Spark images built before stackabletech/docker-images#1595 exit 0 regardless, so
+# the phase alone cannot be trusted. The script's last line therefore writes a marker to a volume
+# that outlives the driver pod, and `check-result` reads it.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: run-spark-app
+    timeout: 15m
+    steps:
+      - manifests: spark-application.yaml
+      # A terminal phase cannot change, so `Succeeded` gets 30s rather than the task's 15m.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s
+
+  - id: check-result
+    needs: [run-spark-app]
+    timeout: 5m
+    steps:
+      - manifests: check-result.yaml
+      - manifests: check-result-succeeded.yaml
+        timeout: 30s
+
+  - id: check-submit-overrides
+    needs: [run-spark-app]
+    timeout: 1m
+    steps:
+      # `SPARK_PRINT_LAUNCH_COMMAND` in the job's `spark-env.sh` makes spark-submit print the command
+      # it runs, and its log is the only place the job's override shows.
+      - check:
+          log: job/spark-config-overrides
+          container: spark-submit
+          contains: ["Spark Command:"]

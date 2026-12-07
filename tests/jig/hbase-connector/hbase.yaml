@@ -1,0 +1,48 @@
+# Migrated from 04-install-hbase.yaml.j2 and 04-assert.yaml.
+apiVersion: hbase.stackable.tech/v1alpha1
+kind: HbaseCluster
+metadata:
+  name: test-hbase
+spec:
+  image:
+    productVersion: "{{ consts.hbase_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    hdfsConfigMapName: test-hdfs
+    zookeeperConfigMapName: test-znode
+  masters:
+    config:
+      gracefulShutdownTimeout: 30s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+  regionServers:
+    config:
+      gracefulShutdownTimeout: 30s
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hbase-master-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hbase-regionserver-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

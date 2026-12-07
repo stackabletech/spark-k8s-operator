@@ -1,0 +1,90 @@
+# Ported from stackabletech/jig `tests/spark-k8s`, level with the kuttl suite in `tests/templates` at
+# commit 4c249eaa83 (2026-12-03).
+#
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
+
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools:0.3.0-stackable0.0.0-dev
+  # The `image:` of the JVM applications in `logging`, which gives their pods the `job` init
+  # container, and of `pyspark-ny-public-s3-image`, which runs its script.
+  ny_tlc_report_version: "0.3.0"
+  # `spark-connect` and `iceberg` load the Iceberg runtime from Maven, and `spark-connect` keeps its
+  # catalog in a Hive metastore.
+  iceberg_version: "1.11.0"
+  hive_iceberg_version: "4.0.0"
+  # The HDFS that `custom-log-directory` keeps its event log in and `hbase-connector`'s HBase its
+  # tables, and the ZooKeeper under it.
+  hadoop_version: "3.5.0"
+  zookeeper_version: "3.9.6"
+  # The HBase that `hbase-connector` writes to.
+  hbase_version: "2.6.7"
+  # The KDC of `spark-connect-kerberos`, in krb5-kdc.yaml and kerberos-secretclass.yaml. A released
+  # tag rather than the moving `-stackable0.0.0-dev` one.
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  kerberos_realm: CLUSTER.LOCAL
+  # The keytab of `stackable-secret-operator@CLUSTER.LOCAL`; kerberos-secretclass.yaml says how to
+  # make one.
+  secret_operator_keytab: BQIAAABdAAEADUNMVVNURVIuTE9DQUwAGXN0YWNrYWJsZS1zZWNyZXQtb3BlcmF0b3IAAAABZAYWIgEAFAAgm8MCZ8B//XF1tH92GciD6/usWUNAmBTZnZQxLua2TkgAAAAB
+
+dimensions:
+  # A case wanting only the newest says `- spark_version: last`. Keep in version order: `last` is
+  # positional, not semver.
+  spark_version:
+    type: image
+    values: ["4.1.2", "4.1.3", "4.2.0"]
+    default: "4.2.0"
+
+  # The Spark versions `spark-connect` and `iceberg` run on. A separate dimension rather than
+  # `spark_version`, because a case can only narrow a dimension to `last`, and 4.2.0 has no Iceberg
+  # runtime release yet.
+  spark_connect_version:
+    type: image
+    values: ["4.1.2", "4.1.3"]
+    default: "4.1.3"
+
+  # Whether S3 is reached over TLS: the history server's event-log store in `smoke`, the Connect
+  # server's store in `spark-connect`. Changes the S3Connection, the endpoint the operator renders and
+  # the truststore it builds for the pods.
+  s3_use_tls:
+    type: bool
+
+  # Whether the driver reaches the OpenLineage receiver over TLS, verified against the receiver's CA.
+  openlineage_use_tls:
+    type: bool
+
+  # Whether the driver sends the OpenLineage receiver a bearer token.
+  openlineage_use_auth:
+    type: bool
+
+presets:
+  nightly:
+    set:
+      spark_version: last
+      spark_connect_version: last
+      s3_use_tls: "true"
+      openlineage_use_tls: "true"
+      openlineage_use_auth: "true"
+  # One case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    others: last
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
+
+# Put on the generated namespace before any task runs.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
+
+# As stackabletech/spark-k8s-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+  hive: 0.0.0-dev
+  hdfs: 0.0.0-dev
+  hbase: 0.0.0-dev
+  spark-k8s: 0.0.0-dev

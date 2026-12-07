@@ -1,0 +1,91 @@
+# Migrated from 04-create-configmap-with-prepared-logs.yaml and 05-deploy-history-server.yaml.j2.
+#
+# Deliberately malformed events beside valid ones, mounted into the automatic rolegroup's vector
+# container so the agent tails them. The aggregator counts the valid ones and fails on any invalid
+# one that gets through.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-logs.log4j2.xml:
+    $jig/fromFile: prepared-logs.log4j2.xml
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-history-log-config
+data:
+  log4j2.properties: |-
+    appenders = FILE
+
+    appender.FILE.type = File
+    appender.FILE.name = FILE
+    appender.FILE.fileName = /stackable/log/spark-history/spark.log4j2.xml
+    appender.FILE.layout.type = XMLLayout
+
+    rootLogger.level = INFO
+    rootLogger.appenderRefs = FILE
+    rootLogger.appenderRef.FILE.ref = FILE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkHistoryServer
+metadata:
+  name: spark-history
+spec:
+  image:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  vectorAggregatorConfigMapName: spark-vector-aggregator-discovery
+  logFileDirectory:
+    s3:
+      prefix: eventlogs/
+      bucket:
+        reference: spark-history-s3-bucket
+  nodes:
+    roleGroups:
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              spark-history:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              spark-history:
+                custom:
+                  configMap: spark-history-log-config

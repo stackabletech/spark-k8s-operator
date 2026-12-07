@@ -1,0 +1,165 @@
+# Migrated from 10-deploy-spark-app.yaml.j2 and 10-assert.yaml.
+#
+# The connector finds HBase through the hbase-site.xml on the classpath, which is the HBase
+# discovery ConfigMap's, and HBase's HDFS through core-site.xml and hdfs-site.xml from the HDFS one.
+# Without them HBaseConfiguration.create() looks for a ZooKeeper on localhost.
+#
+# The script exits non-zero on any failure, and the operator copies the driver's exit into the
+# phase, so `Succeeded` is the claim.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-hbase-script
+data:
+  test-hbase.py: |
+    import sys
+    from pyspark.sql import SparkSession
+    from pyspark.sql.types import *
+
+    # A failure report shows the last lines of the log, and a PySpark error ends in hundreds of JVM
+    # stack frames, followed by Spark logging its own shutdown. Stop Spark first, then repeat the
+    # error, so that it is the last line.
+    def summarize(kind, value, tb):
+        sys.__excepthook__(kind, value, tb)
+        try:
+            spark.stop()
+        except Exception:
+            pass
+        lines = str(value).splitlines()
+        print(f"test-hbase failed: {kind.__name__}: {lines[0] if lines else ''}", file=sys.stderr, flush=True)
+
+    sys.excepthook = summarize
+
+    spark = SparkSession.builder.appName("test-hbase").getOrCreate()
+
+    df = spark.createDataFrame(
+      [
+        ("row1", "Hello, Stackable!"),
+        ("row2", "Hello, HBase!"),
+        ("row3", "Hello, Spark!"),
+      ],
+      "key: string, value: string"
+    )
+
+    spark._jvm.org.apache.hadoop.hbase.spark.HBaseContext(
+      spark._jsc.sc(),
+      spark._jvm.org.apache.hadoop.hbase.HBaseConfiguration.create(),
+    )
+
+    catalog = '{\
+    "table":{"namespace":"default","name":"test-hbase"},\
+    "rowkey":"key",\
+    "columns":{\
+    "key":{"cf":"rowkey","col":"key","type":"string"},\
+    "value":{"cf":"cf1","col":"value","type":"string"}\
+    }}'
+
+    df\
+      .write\
+      .format("org.apache.hadoop.hbase.spark.datasources.HBaseTableProvider")\
+      .mode("append")\
+      .option('catalog', catalog)\
+      .option('newtable', '5')\
+      .save()
+
+    # hbase.spark.pushdown.columnfilter=false keeps predicates out of the RegionServers: pushed down,
+    # they ship a SparkSQLPushDownFilter, whose class the Stackable HBase image does not have. WHERE
+    # clauses are then evaluated by Spark over a full scan.
+    read_df = spark\
+      .read\
+      .format("org.apache.hadoop.hbase.spark.datasources.HBaseTableProvider")\
+      .option('catalog', catalog)\
+      .option('hbase.spark.pushdown.columnfilter', 'false')\
+      .load()
+    read_df.createOrReplaceTempView("test_hbase")
+
+    all_rows = spark.sql("SELECT key, value FROM test_hbase").collect()
+    actual = {row["key"]: row["value"] for row in all_rows}
+    expected = {
+      "row1": "Hello, Stackable!",
+      "row2": "Hello, HBase!",
+      "row3": "Hello, Spark!",
+    }
+    assert actual == expected, f"full scan mismatch: {actual} != {expected}"
+
+    point = spark.sql("SELECT value FROM test_hbase WHERE key = 'row2'").collect()
+    assert len(point) == 1, f"point lookup returned {len(point)} rows, expected 1"
+    assert point[0]["value"] == "Hello, HBase!", f"unexpected value: {point[0]['value']}"
+
+    range_rows = spark.sql(
+      "SELECT key FROM test_hbase WHERE key >= 'row2' ORDER BY key"
+    ).collect()
+    assert [r["key"] for r in range_rows] == ["row2", "row3"], \
+      f"unexpected range scan result: {[r['key'] for r in range_rows]}"
+
+    like_rows = spark.sql(
+      "SELECT key FROM test_hbase WHERE value LIKE 'Hello, S%' ORDER BY key"
+    ).collect()
+    assert [r["key"] for r in like_rows] == ["row1", "row3"], \
+      f"unexpected value filter result: {[r['key'] for r in like_rows]}"
+
+    count = spark.sql("SELECT COUNT(*) AS c FROM test_hbase").collect()[0]["c"]
+    assert count == 3, f"expected 3 rows, got {count}"
+
+    spark.stop()
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: test-spark-hbase-connector
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/jobs/test-hbase.py
+  sparkConf:
+    spark.driver.extraClassPath: /stackable/spark/config
+    spark.executor.extraClassPath: /stackable/spark/config
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: &mounts
+        - name: script
+          mountPath: /stackable/spark/jobs
+        - name: hbase-config
+          mountPath: /stackable/spark/config/hbase-site.xml
+          subPath: hbase-site.xml
+        - name: hdfs-config
+          mountPath: /stackable/spark/config/hdfs-site.xml
+          subPath: hdfs-site.xml
+        - name: hdfs-config
+          mountPath: /stackable/spark/config/core-site.xml
+          subPath: core-site.xml
+  # The executors open their own HBase connections for the scans and the writes, so they need the
+  # same configuration.
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: *mounts
+  volumes:
+    - name: script
+      configMap:
+        name: test-hbase-script
+    - name: hbase-config
+      configMap:
+        name: test-hbase
+    - name: hdfs-config
+      configMap:
+        name: test-hdfs
+---
+# Either terminal phase. `hbase-connector.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: test-spark-hbase-connector
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

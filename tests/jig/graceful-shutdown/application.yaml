@@ -1,0 +1,50 @@
+# Migrated from 10-deploy-long-running-app.yaml.j2.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: long-running-job
+data:
+  # Keeps the executors busy for longer than the test runs, so that they are stopped mid-task.
+  long-running-job.py: |
+    import time
+
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("long-running-job").getOrCreate()
+
+    def slow(i):
+        time.sleep(600)
+        return i
+
+    print(spark.sparkContext.parallelize(range(4), 4).map(slow).collect())
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: graceful-shutdown
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/long-running-job.py"
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  # Only the driver reads the script; the executors receive the closure over the wire.
+  executor:
+    replicas: 2
+    config:
+      logging:
+        enableVectorAgent: false
+  volumes:
+    - name: script
+      configMap:
+        name: long-running-job

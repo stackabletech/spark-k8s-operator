@@ -1,0 +1,46 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/spark-examples.
+#
+# The claim: Spark's alternating least squares example (`org.apache.spark.examples.SparkALS`) from
+# the image's bundled examples jar runs to completion in cluster mode, with a driver and an
+# executor the operator's pod templates configured, on every Spark version.
+#
+# With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
+#
+# The phase is the result here. The operator copies it from the driver pod, which only reaches
+# `Succeeded` when the driver's JVM exits 0, and the example cannot finish without its executor.
+# Spark images built before stackabletech/docker-images#1595 exit 0 whatever the driver did, so
+# with those the phase proves only that the driver ended.
+#
+# `cleanup.afterSucceeded` keeps the finished driver pod for a minute, owned by the application, and
+# the operator deletes it after that. The example neither checks its result nor writes it
+# anywhere, so the kept pod's log is the only output, and it goes with the pod.
+#
+# **Needs a spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
+# (stackabletech/spark-k8s-operator#808). The 26.7.0 CRD rejects the field.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: run-spark-examples
+    timeout: 15m
+    steps:
+      - manifests: spark-application.yaml
+      # A terminal phase cannot change, so `Succeeded` gets 30s rather than the task's 15m.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s
+
+  - id: check-driver-kept
+    needs: [run-spark-examples]
+    # Well inside the minute the driver pod is kept for.
+    timeout: 30s
+    steps:
+      - manifests: driver-kept-assert.yaml
+
+  - id: check-driver-deleted
+    needs: [check-driver-kept]
+    # One minute of retention plus a reconcile.
+    timeout: 5m
+    steps:
+      - manifests: driver-gone.yaml
+      # The application keeps its phase after its driver pod is gone.
+      - manifests: succeeded-assert.yaml

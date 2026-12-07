@@ -1,0 +1,27 @@
+# Held for 10 seconds by the task, which replaces upstream's `sleep 10`: a client connecting while
+# the executor still comes and goes fails for reasons this case does not test.
+#
+# Upstream's 12-assert.yaml pastes the owned objects' labels and ports; spark-connect asserts the
+# same objects of the same controller, so they are not repeated here.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    app.kubernetes.io/instance: spark-connect
+    spark-role: executor
+status:
+  phase: Running
+  conditions[type=Ready]:
+    status: "True"

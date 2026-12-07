@@ -1,0 +1,40 @@
+#
+# The name is 63 characters on purpose: the operator derives the Job, ConfigMap and Service names
+# from it, and a name of the maximum length is where truncation goes wrong.
+#
+# spark-submit uploads the application jar to `s3a://my-bucket`, through the data S3 connection,
+# which is how the driver and executor get it. The event log goes to the history server's bucket.
+#
+# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: "/stackable/spark/examples/jars/spark-examples.jar"
+  sparkConf:
+    spark.kubernetes.file.upload.path: "s3a://my-bucket"
+  s3connection:
+    reference: spark-data-s3-connection
+  logFileDirectory:
+    s3:
+      prefix: eventlogs/
+      bucket:
+        reference: spark-history-s3-bucket
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false

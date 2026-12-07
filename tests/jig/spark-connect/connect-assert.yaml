@@ -1,0 +1,138 @@
+#
+# Upstream's 12-assert pastes the full label set of every object. Kept here are who owns each
+# object, the restarter label, the ports, the scrape annotations, the listener class and the role
+# binding. Its `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod
+# template once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by
+# timing, and `jig lint` warns about it. The ConfigMaps' rendered keys are not compared, as upstream
+# dropped its snapshot asserts.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-connect-server
+  labels:
+    jig.stackable.tech/assertion: match
+    restarter.stackable.tech/enabled: "true"
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-server
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-executor
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: spark-connect-server
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+spec:
+  className: external-unstable
+  ports[name=grpc]:
+    port: 15002
+    protocol: TCP
+  ports[name=http]:
+    port: 4040
+    protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-connect-server-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    prometheus.io/path: /metrics/prometheus
+    prometheus.io/port: "4040"
+    prometheus.io/scheme: http
+    prometheus.io/scrape: "true"
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+spec:
+  ports[name=metrics]:
+    port: 4040
+    targetPort: 4040
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-connect-server-headless
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports[name=grpc]:
+    port: 15002
+    targetPort: 15002
+  ports[name=http]:
+    port: 4040
+    targetPort: 4040
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-connect-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkConnectServer
+      name: spark-connect
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: spark-connect-clusterrole
+subjects[name=spark-connect-serviceaccount]:
+  kind: ServiceAccount

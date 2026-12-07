@@ -1,0 +1,47 @@
+# Migrated from 10-deploy-history-server.yaml.j2 and 10-assert.yaml.
+#
+# `hdfs:////` names no host, so the history server reads the event logs from the default file
+# system of the core-site.xml it finds. That file comes from the HDFS discovery ConfigMap, mounted
+# and put on HADOOP_CONF_DIR by hand: `customLogDirectory` leaves reaching the store to the user.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkHistoryServer
+metadata:
+  name: spark-history
+spec:
+  image:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  logFileDirectory:
+    customLogDirectory: hdfs:////
+  nodes:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+    envOverrides:
+      HADOOP_CONF_DIR: /stackable/hdfs-config
+    podOverrides:
+      spec:
+        containers:
+          - name: spark-history
+            volumeMounts:
+              - name: hdfs-config
+                mountPath: /stackable/hdfs-config
+        volumes:
+          - name: hdfs-config
+            configMap:
+              name: test-hdfs
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

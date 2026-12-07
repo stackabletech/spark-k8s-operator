@@ -1,0 +1,61 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/overrides.
+#
+# The claim: `envOverrides`, `configOverrides` and `podOverrides` on a SparkApplication's job,
+# driver and executor, and on a SparkHistoryServer's role and rolegroup, reach the processes they
+# are declared for, the rolegroup's value winning over the role's.
+#
+# Upstream reads all of it from rendered objects: ConfigMaps, the Job's template, the first pod
+# matching the application's label and the history server's StatefulSet (06-assert.yaml,
+# 10-assert.yaml, 11-assert.yaml). Here `check_overrides.py` runs as the driver and has a task on
+# the executor report the environment and the ServiceAccount of its token, the driver also its
+# security property, and `check_history.py` reads the history server JVM's environment, the property
+# files on its command line and its cgroup limits. The spark-submit pod is asserted as it ran.
+#
+# Upstream assertions that pass with the product broken:
+# - 11-assert.yaml:13-15 reads the environment of whichever pod labelled with the application
+#   `head -n 1` returns, so the driver's or the submit pod's, never both, and never the executor's.
+# - 11-assert.yaml:16-22 checks the ServiceAccount of every pod labelled with the application, and
+#   passes when there are none.
+# - 06-assert.yaml:13-21 and 10-assert.yaml:18-28 check the resources in the StatefulSet's and the
+#   Job's templates only.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0, and Spark images from
+# stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did.
+#
+# Left out of upstream:
+# - The two MinIO instances, the S3 connections and the history API check (20-test-logs.yaml): the
+#   application reads nothing from S3, and the history server listing an application's event log is
+#   `smoke`'s claim. The history server keeps its log directory in /tmp instead.
+# - The executor's security property: `config-overrides` reads it.
+# - spark-history-log-config: upstream creates it and nothing references it.
+# - The history rolegroup's `cleaner: true`, which is no override: `smoke` asserts it.
+# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: install-history-server
+    timeout: 10m
+    steps:
+      - manifests: history.yaml
+
+  - id: check-history-server
+    needs: [install-history-server]
+    timeout: 3m
+    steps:
+      # Retried, because the pod is Ready before its JVM has started.
+      - check:
+          program: check_history.py
+          pod: spark-history-node-default-0
+          container: spark-history
+
+  - id: run-application
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+      # A gap: nothing can declare `Failed` final, so a failed application would hold an assertion
+      # on `Succeeded` to the task's deadline. application.yaml waits for either phase instead.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s
+      - manifests: submit-assert.yaml
+        timeout: 30s

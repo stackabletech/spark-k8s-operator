@@ -1,0 +1,33 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/resources.
+#
+# The claim: a resource setting reaches the spark-submit, driver and executor containers from either
+# of the two places a SparkApplication can declare it: the operator's `config.resources`, or
+# Spark's own submit properties in `sparkConf`, and the job still runs with what it got.
+#
+# With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
+#
+# The driver and executor pods exist only while the job runs: the driver deletes its executors when
+# it finishes, and the operator deletes the driver once the phase is terminal. So each file asserts
+# the executor first, then the driver, and the phase last.
+#
+# Every Spark version: the `sparkConf` figures are computed by the spark-submit in each version's
+# image. The Job's image is what tells the versions apart.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: resources-from-crd
+    timeout: 15m
+    steps:
+      - manifests: resources-crd.yaml
+      # A terminal phase cannot change, so `Succeeded` gets 30s rather than the task's 15m.
+      - manifests: resources-crd-succeeded.yaml
+        timeout: 30s
+
+  - id: resources-from-sparkconf
+    needs: [resources-from-crd]
+    timeout: 15m
+    steps:
+      - manifests: resources-sparkconf.yaml
+      - manifests: resources-sparkconf-succeeded.yaml
+        timeout: 30s

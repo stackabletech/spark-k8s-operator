@@ -1,0 +1,111 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/spark-connect-kerberos.
+#
+# The claim: a SparkConnectServer holding a Kerberos ticket serves a remote PySpark client that
+# creates tables in a metastore admitting only Kerberos-authenticated clients, through Spark's Hive
+# catalog and through an Iceberg catalog with its data in S3, and reads the Iceberg rows back; a
+# client with a ticket of its own sees what the server created; and a client without one is refused
+# by the metastore.
+#
+# Upstream shows only the first part (20-assert.yaml), so nothing in it fails if the metastore
+# admitted unauthenticated clients. Here no_ticket_client.py opens the SASL GSSAPI handshake with a
+# token that is no service ticket, and requires the metastore's own "GSS initiate failed" in reply,
+# so a closed port or a timeout does not count. A Hive client without a ticket is not used: it gives
+# up before sending anything, so its "Failed to find any Kerberos tgt" is the same whether or not
+# the metastore requires Kerberos. Nor is a plain Thrift call: the metastore reads its first bytes as
+# a SASL frame header and waits for a 16 MiB payload, so the client sees only a timeout.
+#
+# `s3_use_tls` puts MinIO behind TLS. The Iceberg table's data and metadata are written to and read
+# from S3, so without the truststore the operator builds the client fails.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3. With 26.7.0 operators, also run
+# `--set spark_connect_version=4.1.2`; Hive 4.0.0 has a 26.7.0 image.
+#
+# Left out of upstream:
+# - 11-assert.yaml's `kubectl wait`s are assertions, and its `sleep 10` a `remains:`.
+# - 12-assert.yaml pastes the owned objects' labels; spark-connect asserts the same controller's
+#   objects.
+# - The `integration-tests-sa` ServiceAccount and Role, which only the KDC runs as; the KDC has its
+#   own, from ../krb5-kdc.yaml.
+# - The KDC pod's interactive `client` container, which nothing uses.
+# - The Vector aggregator discovery ConfigMap, used only when Stackable's CI sets `VECTOR_AGGREGATOR`.
+dimensions:
+  - spark_connect_version
+  - s3_use_tls
+
+tasks:
+  - id: install-kdc
+    timeout: 5m
+    steps:
+      - manifests: ../krb5-kdc.yaml
+      - manifests: ../kerberos-secretclass.yaml
+
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+
+  - id: install-fixtures
+    needs: [setup]
+    timeout: 15m
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: minio-values.yaml
+      - helm:
+          release: postgresql-hive
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.5.6"
+          values: postgres-values.yaml
+      # `helm:` never waits, so this is the one deadline for both.
+      - manifests: fixtures-assert.yaml
+
+  - id: install-hive
+    needs: [install-kdc, install-fixtures]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      - manifests: hive-assert.yaml
+
+  - id: install-spark-connect
+    needs: [install-kdc, install-fixtures]
+    # The server downloads the Iceberg runtime from Maven before it is ready.
+    timeout: 15m
+    steps:
+      - manifests: connect.yaml
+      - manifests: connect-assert.yaml
+        remains: 10s
+
+  - id: run-client
+    needs: [install-hive, install-spark-connect]
+    timeout: 10m
+    steps:
+      - manifests: client.yaml
+
+  - id: metastore-client
+    needs: [install-spark-connect]
+    timeout: 5m
+    vars:
+      spark_image:
+        apiVersion: apps/v1
+        kind: StatefulSet
+        name: spark-connect-server
+        field: spec.template.spec.containers[name=spark].image
+    steps:
+      - manifests: metastore-client.yaml
+
+  - id: check-metastore
+    needs: [run-client, metastore-client]
+    timeout: 5m
+    steps:
+      - run: {program: metastore_client.sh, pod: metastore-client-0}
+
+  # Not behind run-client, so a metastore that admits anyone fails here too and not only there.
+  - id: refused-without-ticket
+    needs: [install-hive, metastore-client]
+    timeout: 2m
+    steps:
+      # A refusal does not change on retry.
+      - run: {program: no_ticket_client.py, pod: metastore-client-0}

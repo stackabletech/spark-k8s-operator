@@ -1,0 +1,68 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/pyspark-ny-public-s3-image.
+#
+# The claim: a PySpark application whose script comes from an image set as `image:`, and whose input
+# and output are in an S3 bucket open to anonymous access, reached through an S3 connection without
+# credentials, installs its pip requirements and writes the report the data says it should.
+#
+# `pyspark-ny-public-s3` is the same case with the script in the bucket. The image's script is the
+# same file, spark-k8s-operator's apps/ny_tlc_report.py.
+#
+# The bucket is a MinIO in the test namespace, as upstream's is; "public" is MinIO's anonymous
+# policy, not a bucket on the internet. `deps.requirements` installs `tabulate` from PyPI, so the
+# driver needs access to it.
+#
+# Upstream asserts `Succeeded` and nothing else (10-assert.yaml:12). The report is printed and never
+# read, so a script that computed the wrong figures, or a CSV read as empty, passes. Here the
+# report is written back to the bucket and compared with one computed from the CSV without Spark.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0, and Spark images from
+# stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did.
+#
+# Left out of upstream:
+# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
+# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
+#   CI sets `VECTOR_AGGREGATOR`.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: install-minio
+    timeout: 10m
+    steps:
+      - helm:
+          release: test-minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: minio-values.yaml
+      - manifests: minio-assert.yaml
+
+  - id: prepare-bucket
+    needs: [install-minio]
+    timeout: 5m
+    steps:
+      - manifests: prepare-bucket.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  - id: run-application
+    needs: [prepare-bucket]
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+      # A gap: nothing can declare `Failed` final, so a failed application would hold an assertion
+      # on `Succeeded` to the task's deadline. application.yaml waits for either phase instead.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s
+
+  - id: check-report
+    needs: [run-application, test-runner]
+    timeout: 1m
+    steps:
+      - run:
+          program: "{{ test_dir }}/check_ny_tlc_report.py"
+          pod: test-runner-0
+          args: [http://test-minio:9000/my-bucket, yellow_tripdata_2021-07.csv, report]

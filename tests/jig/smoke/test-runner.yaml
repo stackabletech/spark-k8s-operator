@@ -1,0 +1,36 @@
+# A pod with curl and jq, to ask the history server's REST API from inside the cluster. Replaces
+# upstream's 60-test-logs.yaml Job, so a failed check prints its output in the step rather than in a
+# Job's pod log.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-runner
+  labels:
+    app: test-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-runner
+  template:
+    metadata:
+      labels:
+        app: test-runner
+    spec:
+      containers:
+        - name: test-runner
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          resources:
+            requests: {cpu: 200m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-runner
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

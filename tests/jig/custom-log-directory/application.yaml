@@ -1,0 +1,47 @@
+# Migrated from 11-deploy-spark-app.yaml.j2 and 11-assert.yaml.
+#
+# The driver writes the event log, so only the driver needs core-site.xml, on its classpath, to
+# resolve `hdfs:////` to the HDFS nameservice.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  sparkConf:
+    spark.driver.extraClassPath: /stackable/hdfs-config
+  logFileDirectory:
+    customLogDirectory: hdfs:////
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: hdfs-config
+          mountPath: /stackable/hdfs-config
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+  volumes:
+    - name: hdfs-config
+      configMap:
+        name: test-hdfs
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded

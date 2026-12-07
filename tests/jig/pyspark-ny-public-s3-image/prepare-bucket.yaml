@@ -1,0 +1,59 @@
+# Creates `my-bucket`, opens it to anonymous reads and writes, and uploads the data. A pod that does
+# it once and exits, rather than upstream's client pod with `kubectl cp` and `exec`: jig has no step
+# that copies a data file into a pod. The `until` replaces upstream's `sleep 10`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bucket-content
+data:
+  yellow_tripdata_2021-07.csv:
+    $jig/fromFile: yellow_tripdata_2021-07.csv
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prepare-bucket
+spec:
+  restartPolicy: Never
+  containers:
+    - name: minio-client
+      image: docker.io/bitnamilegacy/minio-client:2023.3.20-debian-11-r1
+      command:
+        - bash
+        - -euo
+        - pipefail
+        - -c
+        - |
+          until mc alias set test-minio http://test-minio:9000 "$ROOT_USER" "$ROOT_PASSWORD"; do sleep 2; done
+          mc mb --ignore-existing test-minio/my-bucket
+          mc anonymous set public test-minio/my-bucket
+          mc cp /content/yellow_tripdata_2021-07.csv test-minio/my-bucket/
+      env:
+        - name: ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: test-minio
+              key: root-user
+        - name: ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: test-minio
+              key: root-password
+        - name: HOME
+          value: /tmp
+      volumeMounts:
+        - name: content
+          mountPath: /content
+  volumes:
+    - name: content
+      configMap:
+        name: bucket-content
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prepare-bucket
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded

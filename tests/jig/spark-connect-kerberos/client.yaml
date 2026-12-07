@@ -1,0 +1,81 @@
+#
+# The client speaks plain gRPC to the Connect server; Kerberos is between the server and the
+# metastore. Every statement below needs the metastore, so the Job succeeding is the claim that the
+# server authenticated. A failing client restarts until the task's deadline, as upstream's does.
+#
+# Upstream reads the Iceberg table back on Spark 4 only and lists it on Spark 3.5, whose executors
+# cannot run the scan (SPARK-46032). Every value of `spark_connect_version` is a Spark 4, so only
+# the read is kept, and it compares the rows rather than counting them.
+#
+# The client image's Spark version has to match the server's, so it takes the dimension's version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-client
+data:
+  example.py: |-
+    import sys
+    from pyspark.sql import SparkSession
+
+    remote = sys.argv[1]
+    print(f"Connecting to Spark Connect server at {remote}")
+    spark = SparkSession.builder.appName("KerberosHiveExample").remote(remote).getOrCreate()
+
+    # Spark's built-in Hive catalog: the DDL is kept in the metastore.
+    spark.sql("CREATE DATABASE IF NOT EXISTS kerb LOCATION 's3a://lakehouse/kerb'")
+    spark.sql("DROP TABLE IF EXISTS kerb.greetings")
+    spark.sql("CREATE TABLE kerb.greetings (id INT, data STRING) USING parquet")
+    tables = [row.tableName for row in spark.sql("SHOW TABLES IN kerb").collect()]
+    assert "greetings" in tables, f"table 'greetings' not registered in the metastore: {tables}"
+    columns = [row.col_name for row in spark.sql("DESCRIBE TABLE kerb.greetings").collect()]
+    assert "id" in columns and "data" in columns, f"unexpected columns: {columns}"
+
+    # The Iceberg catalog opens its own connection to the metastore, the path that failed in
+    # stackabletech/spark-k8s-operator#702, and keeps data and metadata in S3.
+    spark.sql("CREATE NAMESPACE IF NOT EXISTS iceberg.lakehouse")
+    spark.sql("DROP TABLE IF EXISTS iceberg.lakehouse.greetings")
+    spark.sql("CREATE TABLE iceberg.lakehouse.greetings (id INT, data STRING) USING iceberg")
+    spark.sql("INSERT INTO iceberg.lakehouse.greetings VALUES (1, 'one'), (2, 'two'), (3, 'three')")
+    rows = [tuple(row) for row in spark.sql("SELECT * FROM iceberg.lakehouse.greetings ORDER BY id").collect()]
+    assert rows == [(1, "one"), (2, "two"), (3, "three")], f"unexpected rows in the Iceberg table: {rows}"
+
+    print("Read/write against the kerberized Hive metastore and the Iceberg catalog succeeded")
+    spark.stop()
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simple-connect-app
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      activeDeadlineSeconds: 600
+      containers:
+        - name: simple-connect-app
+          image: oci.stackable.tech/stackable/spark-connect-client:{{ dimensions.spark_connect_version.version }}-stackable0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/python", "/app/example.py", "sc://spark-connect-server"]
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: spark-connect-client
+              mountPath: /app
+      volumes:
+        - name: spark-connect-client
+          configMap:
+            name: spark-connect-client
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simple-connect-app
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

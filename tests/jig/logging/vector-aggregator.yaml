@@ -1,0 +1,8 @@
+# The discovery ConfigMap every Stacklet and SparkApplication here points its Vector agent at. The
+# aggregator itself is the `helm:` step beside it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-vector-aggregator-discovery
+data:
+  ADDRESS: http://spark-vector-aggregator:6123

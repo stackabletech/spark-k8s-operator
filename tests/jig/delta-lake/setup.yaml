@@ -1,0 +1,26 @@
+# Migrated from 10-s3-secret.yaml.
+#
+# The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
+# once would otherwise share one object.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-credentials
+  labels:
+    secrets.stackable.tech/class: delta-lake-s3-credentials-{{ namespace }}
+stringData:
+  accessKey: minioAccessKey
+  secretKey: minioSecretKey
+  # The MinIO chart's root user, `auth.existingSecret`. The application signs in as the same user.
+  root-user: minioAccessKey
+  root-password: minioSecretKey
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: delta-lake-s3-credentials-{{ namespace }}
+spec:
+  backend:
+    k8sSearch:
+      searchNamespace:
+        pod: {}

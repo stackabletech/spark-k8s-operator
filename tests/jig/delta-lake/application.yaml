@@ -1,0 +1,131 @@
+# Migrated from 40-spark-app.yaml.j2 and 40-assert.yaml.
+#
+# The script exits non-zero on any failure, and the operator copies the driver's exit into the
+# phase, so `Succeeded` is the claim. A failed driver pod is kept for a day, so a failure report shows
+# the last lines of its log.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: write-to-delta
+data:
+  write-to-delta.py: |
+    import sys
+    from datetime import datetime, date
+    from pyspark.sql import Row, SparkSession
+    from delta import *
+
+    # A failure report shows the last lines of the log, and a PySpark error ends in hundreds of JVM
+    # stack frames, followed by Spark logging its own shutdown. Stop Spark first, then repeat the
+    # error, so that it is the last line.
+    def summarize(kind, value, tb):
+        sys.__excepthook__(kind, value, tb)
+        try:
+            spark.stop()
+        except Exception:
+            pass
+        lines = str(value).splitlines()
+        print(f"write-to-delta failed: {kind.__name__}: {lines[0] if lines else ''}", file=sys.stderr, flush=True)
+
+    sys.excepthook = summarize
+
+    builder = SparkSession.builder.appName("write-to-delta") \
+        .config("spark.hadoop.fs.s3a.aws.credentials.provider", "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider") \
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension") \
+        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog") \
+        .config("spark.hadoop.fs.s3a.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem") \
+        .config("spark.delta.logStore.class", "org.apache.spark.sql.delta.storage.S3SingleDriverLogStore") \
+        .config("spark.hadoop.delta.enableFastS3AListFrom", "true")
+
+    spark = configure_spark_with_delta_pip(builder).getOrCreate()
+
+    first = [
+        Row(a=1, b=2., c='string1', d=date(2000, 1, 1), e=datetime(2000, 1, 1, 12, 0)),
+        Row(a=2, b=3., c='string2', d=date(2000, 2, 1), e=datetime(2000, 1, 2, 12, 0)),
+        Row(a=4, b=5., c='string3', d=date(2000, 3, 1), e=datetime(2000, 1, 3, 12, 0)),
+    ]
+    second = [
+        Row(a=8, b=9., c='string4', d=date(2000, 4, 1), e=datetime(2000, 1, 4, 12, 0)),
+    ]
+
+    location = "s3a://my-bucket/spark-delta-test"
+
+    spark.createDataFrame(first).write.format("delta").mode("overwrite").save(location)
+    spark.createDataFrame(second).write.format("delta").mode("append").save(location)
+
+    # Two commits, read back from the transaction log in S3: the latest version holds both writes,
+    # version 0 only the first.
+    def keys(df):
+        return sorted(row.a for row in df.select("a").collect())
+
+    latest = keys(spark.read.format("delta").load(location))
+    print(f"latest version: a = {latest}", flush=True)
+    assert latest == [1, 2, 4, 8], f"latest version holds a = {latest}, expected [1, 2, 4, 8]"
+
+    v0 = keys(spark.read.format("delta").option("versionAsOf", 0).load(location))
+    print(f"version 0: a = {v0}", flush=True)
+    assert v0 == [1, 2, 4], f"version 0 holds a = {v0}, expected [1, 2, 4]"
+
+    # Through the Python API, which calls into the Maven artifact: a pip package and a jar that do
+    # not match, or a jar built for another Spark, fail here and nowhere else.
+    from delta.tables import DeltaTable
+    history = sorted((row.version, row.operation) for row in DeltaTable.forPath(spark, location).history().collect())
+    print(f"history: {history}", flush=True)
+    assert history == [(0, "WRITE"), (1, "WRITE")], f"history is {history}, expected two WRITEs"
+
+    spark.stop()
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-delta-lake
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/write-to-delta.py"
+  s3connection:
+    inline:
+      host: test-minio
+      port: 9000
+      accessStyle: Path
+      credentials:
+        secretClass: delta-lake-s3-credentials-{{ namespace }}
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  # Only the driver reads the script; the executors receive the closures over the wire.
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+  deps:
+{%- set spark = dimensions.spark_version.version | split(pat=".") %}
+{%- set delta = consts.delta[spark[0] ~ "." ~ spark[1]] %}
+    requirements:
+      - importlib-metadata
+      - delta-spark=={{ delta.version }}
+    packages:
+      - io.delta:{{ delta.artifact }}:{{ delta.version }}
+  volumes:
+    - name: script
+      configMap:
+        name: write-to-delta
+---
+# Either terminal phase. `delta-lake.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-delta-lake
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

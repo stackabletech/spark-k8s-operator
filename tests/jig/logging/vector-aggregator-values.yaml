@@ -1,0 +1,390 @@
+# Upstream's spark-vector-aggregator-values.yaml.j2 without the optional forwarding to
+# `VECTOR_AGGREGATOR`, which only Stackable's CI sets.
+#
+# One filter per pod and container. `job` and `requirements` are the init containers of the driver
+# and executor pods: `job` copies the application from the `image:` and `requirements` runs pip. They
+# exit within seconds, so a log they wrote and never shipped leaves their filter empty, and
+# `test_log_aggregation.py` names it.
+# `filteredSparkHistoryAutomaticLogConfigPreparedLogs` is added: upstream mounts the prepared logs
+# but only checks that none of the invalid ones arrive, not that the valid ones do.
+---
+role: Aggregator
+service:
+  ports:
+  - name: api
+    port: 8686
+    protocol: TCP
+    targetPort: 8686
+  - name: vector
+    port: 6123
+    protocol: TCP
+    targetPort: 6000
+customConfig:
+  api:
+    address: 0.0.0.0:8686
+    enabled: true
+  sources:
+    vector:
+      address: 0.0.0.0:6000
+      type: vector
+      version: "2"
+  transforms:
+    validEvents:
+      type: filter
+      inputs:
+        - vector
+      condition: is_null(.errors)
+
+    # SparkHistoryServer spark-history
+
+    filteredSparkHistoryAutomaticLogConfigContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredSparkHistoryAutomaticLogConfigSparkHistory:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-automatic-log-config-0" &&
+        .container == "spark-history"
+    filteredSparkHistoryAutomaticLogConfigVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-automatic-log-config-0" &&
+        .container == "vector"
+    filteredSparkHistoryAutomaticLogConfigPreparedLogs:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j2.xml"
+    filteredSparkHistoryCustomLogConfigContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredSparkHistoryCustomLogConfigSparkHistory:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-custom-log-config-0" &&
+        .container == "spark-history"
+    filteredSparkHistoryCustomLogConfigVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .pod == "spark-history-node-custom-log-config-0" &&
+        .container == "vector"
+
+    # SparkApplication spark-automatic-log-config
+
+    filteredSparkAutomaticLogConfigDriverContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "containerdebug"
+    filteredSparkAutomaticLogConfigDriverSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "spark"
+    filteredSparkAutomaticLogConfigDriverJob:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "job"
+    filteredSparkAutomaticLogConfigDriverVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "vector"
+    filteredSparkAutomaticLogConfigExecutorContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "containerdebug"
+    filteredSparkAutomaticLogConfigExecutorSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "spark"
+    filteredSparkAutomaticLogConfigExecutorJob:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "job"
+    filteredSparkAutomaticLogConfigExecutorVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "vector"
+
+    # SparkApplication spark-custom-log-config
+
+    filteredSparkCustomLogConfigDriverContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "containerdebug"
+    filteredSparkCustomLogConfigDriverSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "spark"
+    filteredSparkCustomLogConfigDriverJob:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "job"
+    filteredSparkCustomLogConfigDriverVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "vector"
+    filteredSparkCustomLogConfigExecutorContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "containerdebug"
+    filteredSparkCustomLogConfigExecutorSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "spark"
+    filteredSparkCustomLogConfigExecutorJob:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "job"
+    filteredSparkCustomLogConfigExecutorVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "spark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "vector"
+
+    # SparkApplication pyspark-automatic-log-config
+
+    filteredPysparkAutomaticLogConfigDriverContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "containerdebug"
+    filteredPysparkAutomaticLogConfigDriverSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "spark"
+    filteredPysparkAutomaticLogConfigDriverRequirements:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "requirements"
+    filteredPysparkAutomaticLogConfigDriverVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "vector"
+    filteredPysparkAutomaticLogConfigExecutorContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "containerdebug"
+    filteredPysparkAutomaticLogConfigExecutorSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "spark"
+    filteredPysparkAutomaticLogConfigExecutorRequirements:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "requirements"
+    filteredPysparkAutomaticLogConfigExecutorVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-automatic-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "vector"
+
+    # SparkApplication pyspark-custom-log-config
+
+    filteredPysparkCustomLogConfigDriverContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "containerdebug"
+    filteredPysparkCustomLogConfigDriverSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "spark"
+    filteredPysparkCustomLogConfigDriverRequirements:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "requirements"
+    filteredPysparkCustomLogConfigDriverVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-driver") &&
+        .container == "vector"
+    filteredPysparkCustomLogConfigExecutorContainerdebug:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "containerdebug"
+    filteredPysparkCustomLogConfigExecutorSpark:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "spark"
+    filteredPysparkCustomLogConfigExecutorRequirements:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "requirements"
+    filteredPysparkCustomLogConfigExecutorVector:
+      type: filter
+      inputs:
+        - validEvents
+      condition: >-
+        .cluster == "pyspark-custom-log-config" &&
+        ends_with(string!(.pod), "-exec-1") &&
+        .container == "vector"
+
+    # Invalid events
+
+    filteredInvalidEvents:
+      type: filter
+      inputs:
+        - vector
+      condition: |-
+        .timestamp == from_unix_timestamp!(0) ||
+        is_null(.level) ||
+        is_null(.logger) ||
+        is_null(.message)
+  sinks:
+    test:
+      inputs:
+        - filtered*
+      type: blackhole
+    # Shows all events received from the agents. This sink is intentional and
+    # not a debugging leftover: if a "filtered*" transform gathers no event,
+    # then the assertion only reports a count, whereas this log shows which
+    # pod and container names actually arrived. A failure in CI cannot be
+    # reproduced by enabling this afterwards, so it is kept enabled at the
+    # price of the log volume.
+    stdout:
+      inputs:
+        - vector
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        # Avoid back pressure from a stalling stdout. The test should not
+        # fail because of a sink which only aids debugging.
+        when_full: drop_newest

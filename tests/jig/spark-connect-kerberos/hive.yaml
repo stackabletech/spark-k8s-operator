@@ -1,0 +1,37 @@
+# Migrated from 07_hive.yaml.j2. A Hive metastore that admits only clients authenticated over
+# SASL/GSSAPI, keeping its warehouse in S3; no HDFS.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-credentials
+type: Opaque
+stringData:
+  username: hive
+  password: hive
+---
+apiVersion: hive.stackable.tech/v1alpha1
+kind: HiveCluster
+metadata:
+  name: hive
+spec:
+  image:
+    productVersion: "{{ consts.hive_iceberg_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    metadataDatabase:
+      postgresql:
+        host: postgresql-hive
+        database: hive
+        credentialsSecretName: postgres-credentials
+    s3:
+      reference: minio
+    authentication:
+      kerberos:
+        secretClass: kerberos-{{ namespace }}
+  metastore:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1

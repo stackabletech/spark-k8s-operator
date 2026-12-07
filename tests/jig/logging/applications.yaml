@@ -1,0 +1,244 @@
+# Migrated from 06- to 09-deploy-*-log-config-*-app.yaml.j2: four applications, a JVM one with an
+# `image:` (so its pods get the `job` init container) and a Python one with `requirements` (so they
+# get the `requirements` init container), each with automatic and with custom log configuration.
+#
+# Upstream declares the same custom log4j2 ConfigMap twice, as `spark-log-config` and
+# `pyspark-log-config`. Both custom applications use the one here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-log-config
+data:
+  log4j2.properties: |-
+    appenders = FILE
+
+    appender.FILE.type = File
+    appender.FILE.name = FILE
+    appender.FILE.fileName = /stackable/log/spark/spark.log4j2.xml
+    appender.FILE.layout.type = XMLLayout
+
+    rootLogger.level = INFO
+    rootLogger.appenderRefs = FILE
+    rootLogger.appenderRef.FILE.ref = FILE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-automatic-log-config
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  vectorAggregatorConfigMapName: spark-vector-aggregator-discovery
+  mode: cluster
+  image: oci.stackable.tech/stackable/ny-tlc-report:{{ consts.ny_tlc_report_version }}
+  mainClass: org.apache.spark.examples.SparkALS
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  driver:
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          job:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          vector:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          job:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          vector:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-custom-log-config
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  vectorAggregatorConfigMapName: spark-vector-aggregator-discovery
+  mode: cluster
+  image: oci.stackable.tech/stackable/ny-tlc-report:{{ consts.ny_tlc_report_version }}
+  mainClass: org.apache.spark.examples.SparkALS
+  mainApplicationFile: local:///stackable/spark/examples/jars/spark-examples.jar
+  driver:
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            custom:
+              configMap: spark-log-config
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            custom:
+              configMap: spark-log-config
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-automatic-log-config
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  vectorAggregatorConfigMapName: spark-vector-aggregator-discovery
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/examples/src/main/python/als.py
+  deps:
+    requirements:
+      - numpy==2.4.1
+  driver:
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          requirements:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          vector:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          requirements:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+          vector:
+            console:
+              level: INFO
+            file:
+              level: INFO
+            loggers:
+              ROOT:
+                level: INFO
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-custom-log-config
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  vectorAggregatorConfigMapName: spark-vector-aggregator-discovery
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/examples/src/main/python/als.py
+  deps:
+    requirements:
+      - numpy==2.4.1
+  driver:
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            custom:
+              configMap: spark-log-config
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: true
+        containers:
+          spark:
+            custom:
+              configMap: spark-log-config

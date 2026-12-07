@@ -1,0 +1,67 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/openlineage.
+#
+# The claim: with `lineage` set on a SparkApplication, the driver sends the receiver the COMPLETE
+# event of the application, under the configured namespace and app name and from the Spark version
+# under test, and the COMPLETE event of a SQL job of that same run naming the file the job read.
+# Over TLS the driver verifies the receiver against the CA of the SecretClass in the connection, and
+# with credentials it sends their token.
+#
+# Upstream greps every body the receiver kept for `openlineage-test-app` and for `COMPLETE`
+# (30-assert.yaml:12-14). Its job passes the same string to `SparkSession.builder.appName`, so it is
+# `spark.app.name` in the `spark_properties` facet of nearly every event, and the grep holds when the
+# operator ignores `lineage.appName`: with `appName: renamed-app` the events were all named
+# `renamed_app` and still held the string 7 times. COMPLETE matches any event of any job. Here the
+# events are matched by namespace, job name, parent run and input dataset.
+#
+# What tells the dimension values apart: the receiver serves only TLS when `openlineage_use_tls` is
+# on, and keeps nothing sent without the token when `openlineage_use_auth` is. The OpenLineage Java
+# client has no option to skip certificate verification, so an event arriving over TLS was verified
+# against the CA the operator put into the driver's truststore: with the connection naming another
+# CA, nothing arrived and the application still succeeded.
+#
+# Needs a spark-k8s-operator from release-26.11 on: `lineage` is new in 26.11.
+#
+# Not upstream's:
+# - `lineage.namespace` is the run's namespace, so an event from another run cannot match, and the
+#   setting is seen to arrive.
+# - The job reads a CSV file, so a SQL job's event carries an input dataset. Upstream's job builds
+#   its DataFrame in memory and has no datasets.
+#
+# Left out:
+# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
+# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
+#   CI sets `VECTOR_AGGREGATOR`.
+dimensions:
+  - spark_version
+  - openlineage_use_tls
+  - openlineage_use_auth
+
+tasks:
+  - id: install-receiver
+    timeout: 5m
+    steps:
+      - manifests: receiver.yaml
+
+  - id: run-application
+    needs: [install-receiver]
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+      # A gap: nothing can declare `Failed` final, so a failed application would hold an assertion
+      # on `Succeeded` to the task's deadline. application.yaml waits for either phase instead.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s
+
+  # The listener sends the application's COMPLETE event while the driver stops, so it is there once
+  # the application has succeeded; the retries cover the receiver writing it.
+  - id: check-lineage
+    needs: [run-application]
+    timeout: 2m
+    steps:
+      - check:
+          program: check_lineage.py
+          pod: openlineage-receiver-0
+          args:
+            - "{{ namespace }}"
+            - "{{ dimensions.spark_version.version }}"
+            - "{% if dimensions.openlineage_use_tls %}tls{% else %}plain{% endif %}"

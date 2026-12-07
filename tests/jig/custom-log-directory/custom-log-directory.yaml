@@ -1,0 +1,59 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/custom-log-directory.
+#
+# The claim: with `logFileDirectory.customLogDirectory` pointing at HDFS, SparkPi writes its event
+# log there and a SparkHistoryServer reading the same directory lists that one application as
+# completed. Neither side gets an S3 connection, so the history server's only source is HDFS.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0. ZooKeeper 3.9.6 has
+# no 26.7.0 image either, so with the 26.7.0 operators run
+# `--set spark_version=4.1.2,zookeeper_version=3.9.5`.
+#
+# Left out of upstream:
+# - 00-serviceaccount.yaml.j2: nothing runs as `integration-tests-sa`.
+# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
+#   CI sets `VECTOR_AGGREGATOR`. The Vector agent is off everywhere.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-hdfs
+    needs: [install-zookeeper]
+    timeout: 10m
+    steps:
+      - manifests: ../hdfs.yaml
+
+  - id: install-history-server
+    needs: [install-hdfs]
+    timeout: 15m
+    steps:
+      - manifests: history.yaml
+
+  - id: run-application
+    needs: [install-hdfs]
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  # Upstream counts the applications; here the one listed has to be SparkPi's, and finished, which
+  # an event log cut off mid-write would not be. Polled, because the history server scans the
+  # directory on an interval.
+  - id: check-history-api
+    needs: [install-history-server, run-application, test-runner]
+    timeout: 3m
+    steps:
+      - check:
+          http: http://spark-history-node:18080/api/v1/applications
+          pod: test-runner-0
+          response:
+            status: 200
+            body: {$jig/json: [{name: Spark Pi, attempts: [{completed: true}]}]}

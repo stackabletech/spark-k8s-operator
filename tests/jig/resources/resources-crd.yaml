@@ -1,0 +1,119 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: resources-crd
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkALS
+  mainApplicationFile: "local:///stackable/spark/examples/jars/spark-examples.jar"
+  # Movies, users, features, iterations, slices. With upstream's default of five iterations the
+  # executor lives about five seconds, which a 5s poll interval can miss; 600 keep it for about 60.
+  args: ["100", "500", "10", "600", "2"]
+  sparkConf:
+    spark.kubernetes.submission.waitAppCompletion: "false"
+    spark.kubernetes.driver.pod.name: "resources-crd-driver"
+    spark.kubernetes.executor.podNamePrefix: "resources-crd"
+  job:
+    config:
+      resources:
+        cpu:
+          min: 250m
+          max: 500m
+        memory:
+          limit: 512Mi
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 300m
+          max: 1200m
+        memory:
+          limit: 1024Mi
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+      resources:
+        cpu:
+          min: 1250m
+          max: 2000m
+        memory:
+          limit: 1024Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resources-crd-exec-1
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: spark
+      resources:
+        limits:
+          cpu: "2"
+          memory: 1Gi
+        requests:
+          cpu: 1250m
+          memory: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: resources-crd-driver
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: spark
+      resources:
+        limits:
+          cpu: 1200m
+          memory: 1Gi
+        requests:
+          cpu: 300m
+          memory: 1Gi
+---
+# Upstream asserts the spark-submit Pod, found by its `job-name` label. The Job's template is the
+# same claim under a name an assertion can address.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: resources-crd
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers:
+        - name: spark-submit
+{%- if dimensions.spark_version.custom_image %}
+          image: "{{ dimensions.spark_version.custom_image }}"
+{%- else %}
+          image: {$jig/contains: '/spark-k8s:{{ dimensions.spark_version.version }}-stackable'}
+{%- endif %}
+          resources:
+            limits:
+              cpu: 500m
+              memory: 512Mi
+            requests:
+              cpu: 250m
+              memory: 512Mi
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: resources-crd
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

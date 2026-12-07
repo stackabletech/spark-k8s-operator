@@ -1,0 +1,155 @@
+#
+# The client script generates 1000 rows, writes them to `ingest-bucket`, reads them back and asserts
+# the count, writes statistics to `stats-bucket`, and writes and reads an Iceberg table through the
+# Hive metastore. It exits non-zero on any failure, so the Job succeeding is the claim. A failing
+# client restarts until the task's deadline, as upstream's does; only then does the report show it.
+#
+# The client image's Spark version has to match the server's, so it takes the dimension's version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-client
+data:
+  example.py: |-
+    #
+    # Simple PySpark example that:
+    # 1. Generates some random data and writes it to S3.
+    # 2. Reads it back and computes some statistics.
+    # 3. Writes the statistics back to S3.
+    #
+    # It uses two S3 buckets:
+    # 1. `ingest-bucket`: configured as `spec.connectors.s3buckets` in the Spark connect server manifest.
+    # 2. `stats-bucket`: not configured in the Connect server directly but accessible because of the `spec.connectors.s3connection` property.
+    #
+    import sys
+    import random
+    import string
+    from datetime import datetime, timedelta
+    from pyspark.sql import SparkSession
+    import pyspark.sql.functions as fn
+    import pandas as pd
+
+    def random_string(length=8):
+      return ''.join(random.choices(string.ascii_letters, k=length))
+
+    def generate_data(num_records=1000):
+      start_date = datetime(2021, 1, 1)
+      data = []
+      for i in range(num_records):
+        int_field = random.randint(1, 1000)
+        text_field = random_string(10)
+        # Distribute dates over 12 months
+        month_offset = i % 12
+        date_field = (start_date + timedelta(days=month_offset*30 + random.randint(0,29))).strftime('%Y-%m-%d')
+        data.append((int_field, text_field, date_field))
+      return pd.DataFrame(data, columns=["int_field", "text_field", "date_field"])
+
+    # A failure report shows the last lines of the log, and a PySpark error ends in hundreds of JVM
+    # stack frames. Repeat the error and its causes after them.
+    def summarize(kind, value, tb):
+      sys.__excepthook__(kind, value, tb)
+      lines = str(value).splitlines()
+      print(f"client failed: {kind.__name__}: {lines[0] if lines else ''}", file=sys.stderr)
+      for line in lines:
+        if line.startswith("Caused by:"):
+          print(line, file=sys.stderr)
+
+    if __name__ == "__main__":
+      sys.excepthook = summarize
+      remote: str = sys.argv[1]
+
+      print(f"Connecting to Spark Connect server at {remote}")
+      spark = (
+        SparkSession.builder.appName("S3BucketsExample")
+        .remote(remote)
+        # Must be (and already is) set on the SparkConnectServer
+        # .config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
+        .config("spark.sql.catalog.lakehouse", "org.apache.iceberg.spark.SparkCatalog")
+        .config("spark.sql.catalog.lakehouse.type", "hive")
+        .config("spark.sql.catalog.lakehouse.uri", "thrift://hive-metastore:9083")
+        .config("spark.sql.defaultCatalog", "lakehouse")
+        .getOrCreate()
+      )
+
+      ingest_bucket = "s3a://ingest-bucket/data"
+      stats_bucket = "s3a://stats-bucket/results"
+
+      print("Generating data...")
+      df = generate_data(1000)
+      sdf = spark.createDataFrame(df)
+
+      print(f"Writing generated data to {ingest_bucket}")
+      sdf.write.mode("overwrite").parquet(ingest_bucket)
+
+      print(f"Reading data back from {ingest_bucket}")
+      data = spark.read.parquet(ingest_bucket)
+
+      # Regression guard. `count` returns rows to the client through Spark Connect's Arrow
+      # conversion, and the closure that shipped to the executors is defined in the Connect jar.
+      #
+      # Without this assertion the test passes against a Connect server that cannot return a single row to a client.
+      print("Counting rows read back...")
+      row_count = data.count()
+      print(f"Row count: {row_count}")
+      assert row_count == 1000, f"expected 1000 rows, got {row_count}"
+
+      print("Computing statistics...")
+      stats = data.groupBy(fn.month(fn.col("date_field")).alias("month")).agg(
+        fn.count("*").alias("count"),
+        fn.avg("int_field").alias("avg_int_field"),
+        fn.min("int_field").alias("min_int_field"),
+        fn.max("int_field").alias("max_int_field")
+      ).orderBy("month")
+
+      stats.show()
+
+      print(f"Writing statistics to {stats_bucket}")
+      stats.write.mode("overwrite").parquet(stats_bucket)
+
+      print(f"Writing and reading Iceberg data")
+      spark.sql("CREATE SCHEMA IF NOT EXISTS lakehouse.test LOCATION 's3a://lakehouse/test/'")
+      sdf.writeTo("lakehouse.test.test").using("iceberg").createOrReplace()
+      data = spark.read.table("lakehouse.test.test")
+
+      data.show()
+
+      spark.stop()
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simple-connect-app
+spec:
+  template:
+    spec:
+      # As upstream: a client that started while the server was still busy with its executors retries.
+      restartPolicy: OnFailure
+      activeDeadlineSeconds: 600
+      containers:
+        - name: simple-connect-app
+          image: oci.stackable.tech/stackable/spark-connect-client:{{ dimensions.spark_connect_version.version }}-stackable0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/python", "/app/example.py", "sc://spark-connect-server"]
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: spark-connect-client
+              mountPath: /app
+      volumes:
+        - name: spark-connect-client
+          configMap:
+            name: spark-connect-client
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: simple-connect-app
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

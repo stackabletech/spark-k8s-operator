@@ -1,0 +1,155 @@
+# Migrated from 06-assert.yaml and 40-assert.yaml, and the owned-object list the sweep in
+# 40-delete-owned-resources.yaml discovers by label at run time. Every object the history controller
+# applies is named here, with its owner, so one that loses its labels or owner fails here instead of
+# dropping out of the sweep.
+#
+# Upstream's `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod template
+# once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by timing.
+# `spark-defaults.conf` is compared whole: it is what the operator renders from the
+# bucket and connection, and the endpoint's scheme is where `s3_use_tls` shows.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+  replicas: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+data:
+  security.properties: |
+    networkaddress.cache.negative.ttl=0
+    networkaddress.cache.ttl=30
+  spark-defaults.conf: |
+{%- if dimensions.s3_use_tls %}
+    spark.hadoop.fs.s3a.endpoint=https\://eventlog-minio\:9000/
+{%- else %}
+    spark.hadoop.fs.s3a.endpoint=http\://eventlog-minio\:9000/
+{%- endif %}
+    spark.hadoop.fs.s3a.endpoint.region=us-east-1
+    spark.hadoop.fs.s3a.path.style.access=true
+    spark.history.fs.cleaner.enabled=true
+    spark.history.fs.logDirectory=s3a\://spark-logs/eventlogs/
+  spark-env.sh: ""
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-history-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+  annotations:
+    prometheus.io/path: /metrics
+    prometheus.io/port: "18081"
+    prometheus.io/scheme: http
+    prometheus.io/scrape: "true"
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+spec:
+  clusterIP: None
+  ports:
+    - name: metrics
+      port: 18081
+      protocol: TCP
+      targetPort: 18081
+  publishNotReadyAddresses: true
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: spark-history-node
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+spec:
+  className: external-unstable
+  ports:
+    - name: http
+      port: 18080
+      protocol: TCP
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark-history-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-history-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: spark-history-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: spark-history-serviceaccount
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: spark-history-node
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkHistoryServer
+      name: spark-history
+spec:
+  maxUnavailable: 1
+status:
+  currentHealthy: 1
+  disruptionsAllowed: 1
+  expectedPods: 1
+---
+# listener-operator's Service for the Listener, so not part of the sweep: `external-unstable` makes it
+# a NodePort.
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-history-node
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: NodePort

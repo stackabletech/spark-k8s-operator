@@ -1,0 +1,69 @@
+#
+# Both applications declare only the fields the CRD requires and take the rest from the template:
+# the S3 connection, the upload path and the event-log directory. The jar has no `local://` scheme,
+# so spark-submit uploads it to `my-bucket` through the template's connection; without the merge
+# neither application could start, and without the merged `logFileDirectory` the history server
+# would list nothing.
+#
+# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplicationTemplate
+metadata:
+  name: template-pi-s3
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: "/stackable/spark/examples/jars/spark-examples.jar"
+  sparkConf:
+    spark.kubernetes.file.upload.path: "s3a://my-bucket"
+  s3connection:
+    reference: spark-history-s3-connection
+  logFileDirectory:
+    s3:
+      prefix: eventlogs/
+      bucket:
+        reference: spark-history-s3-bucket
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+{%- for n in [1, 2] %}
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-s3-{{ n }}
+  annotations:
+    spark-application.template.merge: "true"
+    spark-application.template.0.name: "template-pi-s3"
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: "/stackable/spark/examples/jars/spark-examples.jar"
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-s3-{{ n }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}
+{%- endfor %}

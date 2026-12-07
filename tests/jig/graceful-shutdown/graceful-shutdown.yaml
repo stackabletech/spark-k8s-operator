@@ -1,0 +1,50 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/graceful-shutdown.
+#
+# The claim: deleting a busy executor's pod makes its JVM run its shutdown hooks, a replacement
+# executor takes its place, and deleting the driver's pod makes the driver ask every executor to
+# shut down. Both need SIGTERM to reach the JVM through the container's entrypoint, which is what
+# stackabletech/docker-images#1564 fixed.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0; with the 26.7.0
+# operators, run `--set spark_version=4.1.2`.
+#
+# The scripts are shell because the evidence is in container logs, read while the pod is being
+# deleted, and timed from the deletion.
+#
+# Left out of upstream:
+# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
+#   CI sets `VECTOR_AGGREGATOR`. The Vector agent is off everywhere.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: submit-application
+    steps:
+      - manifests: application.yaml
+
+  - id: executors-busy
+    needs: [submit-application]
+    timeout: 15m
+    steps:
+      - manifests: executors-assert.yaml
+      - check: ./busy_executors.sh {{ namespace }}
+
+  # A `run:`, since the claim is timed from one deletion.
+  - id: stop-executor
+    needs: [executors-busy]
+    timeout: 2m
+    steps:
+      - run: ./stop_executor.sh {{ namespace }}
+
+  - id: replacement-busy
+    needs: [stop-executor]
+    timeout: 10m
+    steps:
+      - manifests: executors-assert.yaml
+      - check: ./busy_executors.sh {{ namespace }}
+
+  - id: stop-driver
+    needs: [replacement-busy]
+    timeout: 2m
+    steps:
+      - run: ./stop_driver.sh {{ namespace }}

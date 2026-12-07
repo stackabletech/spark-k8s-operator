@@ -1,0 +1,84 @@
+#
+# The phase is the result. The operator copies it from the driver pod, which only reaches
+# `Succeeded` when SparkPi's JVM exits 0.
+#
+# The owned objects are named after the 63-character application name with a suffix, which is where
+# a truncation bug would show. Upstream's full label sets are left out, as for the history server.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63-driver-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: pod-templates
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkApplication
+      name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63-executor-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: pod-templates
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkApplication
+      name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63-submit-job
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/component: spark-submit
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkApplication
+      name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkApplication
+      name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+  labels:
+    jig.stackable.tech/assertion: match
+  ownerReferences:
+    - apiVersion: spark.stackable.tech/v1alpha1
+      controller: true
+      kind: SparkApplication
+      name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: spark-k8s-clusterrole
+subjects:
+  - kind: ServiceAccount
+    name: spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63

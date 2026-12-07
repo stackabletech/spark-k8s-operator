@@ -1,0 +1,76 @@
+#
+# The server loads the Iceberg runtime for its Spark minor version from Maven at startup. Upstream
+# picks Scala 2.12 for Spark 3 and 2.13 for Spark 4; every value of `spark_connect_version` is a
+# Spark 4, so only the 2.13 branch is kept.
+#
+# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`. Log shipping is what the
+# `logging` case tests.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-log-config
+data:
+  log4j2.properties: |-
+    appenders = CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+    appender.CONSOLE.filter.threshold.type = ThresholdFilter
+    appender.CONSOLE.filter.threshold.level = DEBUG
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+spec:
+  image:
+{%- if dimensions.spark_connect_version.custom_image %}
+    custom: "{{ dimensions.spark_connect_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_connect_version.version }}"
+    pullPolicy: IfNotPresent
+{%- set spark = dimensions.spark_connect_version.version | split(pat=".") %}
+  args:
+    - "--packages org.apache.iceberg:iceberg-spark-runtime-{{ spark[0] }}.{{ spark[1] }}_2.13:{{ consts.iceberg_version }}"
+  connectors:
+    s3buckets:
+      - reference: ingest-bucket
+    s3connection:
+      reference: minio
+  server:
+    jvmArgumentOverrides:
+      add:
+        - -Dmy.custom.jvm.arg=customValue
+    roleConfig:
+      listenerClass: external-unstable
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config
+    configOverrides:
+      spark-defaults.conf:
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        spark.jars.ivy: /tmp/ivy2
+  executor:
+    configOverrides:
+      spark-defaults.conf:
+        spark.executor.instances: "1"
+        spark.executor.memoryOverhead: "1m"
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config

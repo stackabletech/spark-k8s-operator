@@ -1,0 +1,50 @@
+# The script comes from the `ny-tlc-report` image, its input from the public bucket through an S3
+# connection without credentials, and `tabulate` from PyPI at submit time.
+#
+# `--output` is not upstream's: the report is written back to the bucket, so check_ny_tlc_report.py
+# can compare it with one computed from the CSV.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-ny-public-s3-image
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  # The image's /jobs is copied to /stackable/spark/jobs before the driver starts.
+  image: oci.stackable.tech/stackable/ny-tlc-report:{{ consts.ny_tlc_report_version }}
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/jobs/ny_tlc_report.py
+  args:
+    - "--input 's3a://my-bucket/yellow_tripdata_2021-07.csv'"
+    - "--output 's3a://my-bucket/report'"
+  deps:
+    requirements:
+      - tabulate==0.8.9
+  s3connection:
+    inline:
+      host: test-minio
+      port: 9000
+      accessStyle: Path
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 3
+    config:
+      logging:
+        enableVectorAgent: false
+---
+# Either terminal phase. `pyspark-ny-public-s3-image.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-ny-public-s3-image
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

@@ -1,0 +1,31 @@
+# Migrated from 10-install-test-runner.yaml. Has `grpcurl`, which test_log_aggregation.py calls.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-runner
+  labels:
+    app: test-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-runner
+  template:
+    metadata:
+      labels:
+        app: test-runner
+    spec:
+      containers:
+        - name: test-runner
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-runner
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

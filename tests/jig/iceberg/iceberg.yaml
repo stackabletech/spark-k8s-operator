@@ -1,0 +1,31 @@
+# Migrated from spark-k8s-operator tests/templates/kuttl/iceberg.
+#
+# The claim: a PySpark application that pulls the Iceberg Spark runtime from Maven through
+# `deps.packages` creates an Iceberg table, appends to it and reads the rows back. Upstream only
+# writes.
+#
+# `spark_connect_version` rather than `spark_version`, because Iceberg has no runtime for Spark 4.2
+# yet, upstream's reason for its own `spark-iceberg` dimension.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3, and Spark images from
+# stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did, and the
+# assertions in it are decoration.
+#
+# Left out of upstream:
+# - `spark.sql.catalog.spark_catalog` as a Hive-backed SparkSessionCatalog: there is no metastore,
+#   and nothing uses the session catalog.
+# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
+#   CI sets `VECTOR_AGGREGATOR`.
+dimensions:
+  - spark_connect_version
+
+tasks:
+  - id: run-application
+    # The Iceberg runtime comes from Maven before the driver starts.
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+      # A gap: nothing can declare `Failed` final, so a failed application would hold an assertion
+      # on `Succeeded` to the task's deadline. application.yaml waits for either phase instead.
+      - manifests: succeeded-assert.yaml
+        timeout: 30s

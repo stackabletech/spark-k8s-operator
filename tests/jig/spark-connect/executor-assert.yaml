@@ -1,0 +1,19 @@
+#
+# Spark names executor pods `<server>-<hash>-exec-N`, so they are selected by label. Exactly one,
+# because the server sets `spark.executor.instances` to 1. Held for 10 seconds by the task, which
+# replaces upstream's `sleep 10` after the wait in 11-assert: a client connecting while executors
+# still come and go fails for reasons this case does not test.
+#
+# The executor pod's spec is not compared, as upstream dropped its snapshot asserts.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    app.kubernetes.io/instance: spark-connect
+    spark-role: executor
+status:
+  phase: Running
+  conditions[type=Ready]:
+    status: "True"

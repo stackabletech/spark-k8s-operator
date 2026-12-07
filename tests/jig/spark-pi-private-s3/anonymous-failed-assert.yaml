@@ -1,0 +1,11 @@
+# A gap in the operator rather than in jig: the application's phase stays `Unknown` after its
+# spark-submit Job has failed, so the Job is what is asserted.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-pi-anonymous
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Failed]:
+    status: "True"

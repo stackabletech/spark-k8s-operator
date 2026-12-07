@@ -1,0 +1,106 @@
+# Migrated from 10-deploy-spark-app.yaml.j2 and 10-assert.yaml.j2.
+#
+# The `local` catalog keeps its warehouse in /tmp of whichever pod touches it: the driver writes the
+# table metadata to its own, the executor the data files to its own. Reading back works because one
+# executor wrote the files and the same executor reads them; a second executor would make the read
+# depend on where Spark schedules each task.
+#
+# The script exits non-zero on any failure, and the operator copies the driver's exit into the
+# phase, so `Succeeded` is the claim.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: write-to-iceberg
+data:
+  write-to-iceberg.py: |
+    import sys
+    from pyspark.sql import SparkSession
+    from pyspark.sql.types import *
+
+    # A failure report shows the last lines of the log, and a PySpark error ends in hundreds of JVM
+    # stack frames, followed by Spark logging its own shutdown. Stop Spark first, then repeat the
+    # error, so that it is the last line.
+    def summarize(kind, value, tb):
+        sys.__excepthook__(kind, value, tb)
+        try:
+            spark.stop()
+        except Exception:
+            pass
+        lines = str(value).splitlines()
+        print(f"write-to-iceberg failed: {kind.__name__}: {lines[0] if lines else ''}", file=sys.stderr, flush=True)
+
+    sys.excepthook = summarize
+
+    spark = SparkSession.builder.appName("write-to-iceberg").getOrCreate()
+
+    schema = StructType([
+      StructField("id", LongType(), True),
+      StructField("data", StringType(), True)
+    ])
+
+    spark.createDataFrame([], schema).writeTo("local.db.table").create()
+
+    data = [(1, "one"), (2, "two"), (3, "three"), (4, "four")]
+    spark.createDataFrame(data, schema).writeTo("local.db.table").append()
+
+    read = sorted((row.id, row.data) for row in spark.table("local.db.table").collect())
+    print(f"read back: {read}", flush=True)
+    assert read == data, f"read back {read}, expected {data}"
+
+    # The append is a snapshot of its own, so the table went through Iceberg's commit path and not
+    # only through a file write.
+    operations = [row.operation for row in spark.sql("SELECT operation FROM local.db.table.snapshots ORDER BY committed_at").collect()]
+    print(f"snapshots: {operations}", flush=True)
+    assert operations[-1:] == ["append"], f"snapshots are {operations}, expected the last to be an append"
+
+    spark.stop()
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-iceberg
+spec:
+  sparkImage:
+{%- if dimensions.spark_connect_version.custom_image %}
+    custom: "{{ dimensions.spark_connect_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_connect_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/write-to-iceberg.py"
+  sparkConf:
+    spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.catalog.local: org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.local.type: hadoop
+    spark.sql.catalog.local.warehouse: /tmp/warehouse
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  # Only the driver reads the script; the executors receive the closures over the wire.
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+  deps:
+    packages:
+{%- set spark = dimensions.spark_connect_version.version | split(pat=".") %}
+      - "org.apache.iceberg:iceberg-spark-runtime-{{ spark[0] }}.{{ spark[1] }}_2.13:{{ consts.iceberg_version }}"
+  volumes:
+    - name: script
+      configMap:
+        name: write-to-iceberg
+---
+# Either terminal phase. `iceberg.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-iceberg
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

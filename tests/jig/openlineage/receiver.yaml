@@ -1,0 +1,174 @@
+# A stand-in for an OpenLineage backend such as Marquez: `POST /api/v1/lineage` appends the body to
+# a file and `GET /events` returns the file. A copy of tests/airflow/openlineage/receiver.yaml
+# without its OpenLineageConnection, since the SparkApplication inlines the connection.
+{%- if dimensions.openlineage_use_tls %}
+---
+# Issues the receiver's certificate and is the CA the driver verifies it against. Suffixed with the
+# namespace because a SecretClass is cluster-scoped.
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: ol-ca-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: openlineage-ca
+          namespace: "{{ namespace }}"
+{%- endif %}
+{%- if dimensions.openlineage_use_auth %}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openlineage-credentials
+type: Opaque
+stringData:
+  # The OpenLineage HTTP transport's bearer token, under the fixed key `apiKey`.
+  apiKey: openlineage-test-token
+{%- endif %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openlineage-receiver-script
+data:
+  receiver.py: |
+    #!/usr/bin/env python
+    import http.server
+    import os
+    import ssl
+
+    TOKEN = os.environ.get("EXPECTED_TOKEN")
+    EVENTS = "/tmp/events.log"
+    PORT = int(os.environ.get("PORT", "5000"))
+    USE_TLS = os.environ.get("USE_TLS") == "true"
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            # Without the token nothing is kept, so an event in the file was sent with it.
+            if TOKEN:
+                if self.headers.get("Authorization", "") != f"Bearer {TOKEN}":
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+            length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(length) if length else b""
+            with open(EVENTS, "ab") as f:
+                f.write(body + b"\n")
+            self.send_response(201)
+            self.end_headers()
+
+        def do_GET(self):
+            try:
+                with open(EVENTS, "rb") as f:
+                    data = f.read()
+            except FileNotFoundError:
+                data = b""
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    httpd = http.server.HTTPServer(("0.0.0.0", PORT), Handler)
+    if USE_TLS:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain("/tls/tls.crt", "/tls/tls.key")
+        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+    httpd.serve_forever()
+---
+# A StatefulSet rather than upstream's Deployment, so `check_lineage.py` can name the pod it runs in.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openlineage-receiver
+spec:
+  serviceName: openlineage-receiver
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openlineage-receiver
+  template:
+    metadata:
+      labels:
+        app: openlineage-receiver
+    spec:
+{%- if not facts.cluster.openshift %}
+      # Makes the key secret-operator writes readable by the receiver's user. On OpenShift the SCC
+      # assigns the user and the fsGroup from the project's range instead.
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+{%- endif %}
+      containers:
+        - name: receiver
+          image: {{ consts.testing_tools_image }}
+          command: ["python", "/scripts/receiver.py"]
+          env:
+            - name: PORT
+              value: "5000"
+{%- if dimensions.openlineage_use_tls %}
+            - name: USE_TLS
+              value: "true"
+{%- endif %}
+{%- if dimensions.openlineage_use_auth %}
+            - name: EXPECTED_TOKEN
+              value: openlineage-test-token
+{%- endif %}
+          ports:
+            - containerPort: 5000
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+{%- if dimensions.openlineage_use_tls %}
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+{%- endif %}
+      volumes:
+        - name: script
+          configMap:
+            name: openlineage-receiver-script
+{%- if dimensions.openlineage_use_tls %}
+        # The `service` scope puts openlineage-receiver.<namespace>.svc.cluster.local, the host in the
+        # SparkApplication's connection, into the certificate.
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: ol-ca-{{ namespace }}
+                  secrets.stackable.tech/scope: service=openlineage-receiver
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+{%- endif %}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openlineage-receiver
+spec:
+  selector:
+    app: openlineage-receiver
+  ports:
+    - port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: openlineage-receiver
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

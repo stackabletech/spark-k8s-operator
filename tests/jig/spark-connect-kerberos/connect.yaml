@@ -1,0 +1,141 @@
+# The Connect server reaches the kerberized metastore through Spark's built-in Hive catalog and
+# through an Iceberg catalog `iceberg` backed by the same metastore. Spark logs in from a keytab
+# only in YARN or Kubernetes cluster mode, and the Connect server runs in client mode, so a `kinit`
+# init container fills a credential cache that Hadoop's UserGroupInformation reads through
+# `KRB5CCNAME`. That init container runs the KDC's image: it needs `kinit` and nothing else.
+#
+# The JVM does not read `KRB5_CONFIG`, hence `-Djava.security.krb5.conf`.
+# `useSubjectCredsOnly=false` lets JGSS fall back to the credential cache, because the thread
+# executing a Connect request does not carry the login user's ticket in its Subject.
+#
+# The server loads the Iceberg runtime for its Spark minor version from Maven at startup; every
+# value of `spark_connect_version` is a Spark 4, so it is the one built for Scala 2.13.
+#
+# The Vector agent stays off: log shipping is what the `logging` case tests.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-log-config
+data:
+  log4j2.properties: |-
+    appenders = CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+    appender.CONSOLE.filter.threshold.type = ThresholdFilter
+    appender.CONSOLE.filter.threshold.level = DEBUG
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+spec:
+  image:
+{%- if dimensions.spark_connect_version.custom_image %}
+    custom: "{{ dimensions.spark_connect_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_connect_version.version }}"
+    pullPolicy: IfNotPresent
+{%- set spark = dimensions.spark_connect_version.version | split(pat=".") %}
+  args:
+    - "--packages org.apache.iceberg:iceberg-spark-runtime-{{ spark[0] }}.{{ spark[1] }}_2.13:{{ consts.iceberg_version }}"
+  connectors:
+    s3connection:
+      reference: minio
+  server:
+    roleConfig:
+      listenerClass: external-unstable
+    jvmArgumentOverrides:
+      add:
+        - -Djava.security.krb5.conf=/stackable/kerberos/krb5.conf
+        - -Djavax.security.auth.useSubjectCredsOnly=false
+    envOverrides:
+      KRB5CCNAME: /stackable/krb5/ccache
+    podOverrides:
+      spec:
+        initContainers:
+          - name: kinit
+            image: oci.stackable.tech/sdp/krb5:{{ consts.krb5_image_tag }}
+            # The image runs as root, which the pod's `runAsNonRoot` refuses.
+            securityContext:
+              runAsUser: 1000
+            command: ["/bin/bash", "-euo", "pipefail", "-c"]
+            args:
+              - kinit -kt /stackable/kerberos/keytab spark-connect/spark-connect.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+            env:
+              - name: KRB5_CONFIG
+                value: /stackable/kerberos/krb5.conf
+              - name: KRB5CCNAME
+                value: /stackable/krb5/ccache
+            volumeMounts:
+              - name: kerberos
+                mountPath: /stackable/kerberos
+              - name: krb5-ccache
+                mountPath: /stackable/krb5
+        containers:
+          - name: spark
+            volumeMounts:
+              - name: kerberos
+                mountPath: /stackable/kerberos
+              - name: krb5-ccache
+                mountPath: /stackable/krb5
+        volumes:
+          - name: krb5-ccache
+            emptyDir: {}
+          - name: kerberos
+            ephemeral:
+              volumeClaimTemplate:
+                metadata:
+                  annotations:
+                    secrets.stackable.tech/class: kerberos-{{ namespace }}
+                    secrets.stackable.tech/scope: service=spark-connect
+                    secrets.stackable.tech/kerberos.service.names: spark-connect
+                spec:
+                  storageClassName: secrets.stackable.tech
+                  accessModes:
+                    - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: "1"
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config
+    configOverrides:
+      spark-defaults.conf:
+        spark.jars.ivy: /tmp/ivy2
+        spark.sql.catalogImplementation: hive
+        spark.hadoop.hive.metastore.uris: thrift://hive-metastore:9083
+        spark.hadoop.hadoop.security.authentication: kerberos
+        spark.hadoop.hive.metastore.sasl.enabled: "true"
+        # The literal service principal: `_HOST` would resolve to the connection host
+        # `hive-metastore`.
+        spark.hadoop.hive.metastore.kerberos.principal: hive/hive.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+        spark.sql.catalog.iceberg: org.apache.iceberg.spark.SparkCatalog
+        spark.sql.catalog.iceberg.type: hive
+        spark.sql.catalog.iceberg.uri: thrift://hive-metastore:9083
+        spark.sql.catalog.iceberg.warehouse: s3a://lakehouse/warehouse
+  executor:
+    configOverrides:
+      spark-defaults.conf:
+        spark.executor.instances: "1"
+        spark.executor.memoryOverhead: "1m"
+        spark.sql.extensions: org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config

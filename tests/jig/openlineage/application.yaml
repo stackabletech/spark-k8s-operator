@@ -1,0 +1,90 @@
+# The job reads a CSV file, so the listener has an input dataset to report, and its SQL execution is
+# what makes the listener emit a job event besides the application's own. The file is in the
+# ConfigMap the driver and the executor both mount, so the executor that reads it finds it. Nothing
+# is written: the driver and the executor have separate filesystems, so a local write would not
+# commit.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openlineage-job
+data:
+  openlineage-job.py: |
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.getOrCreate()
+
+    df = spark.read.option("header", True).csv("file:///stackable/spark/jobs/input.csv")
+    result = sorted((row.grp, row["count"]) for row in df.groupBy("grp").count().collect())
+    print(f"aggregation result: {result}", flush=True)
+    assert result == [("a", 1), ("b", 2), ("c", 1)], f"aggregated {result}"
+
+    spark.stop()
+  input.csv: |
+    id,grp
+    1,a
+    2,b
+    3,b
+    4,c
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: openlineage
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/openlineage-job.py"
+  lineage:
+    # The run's namespace, so an event from another run cannot match. The default is `default`,
+    # which is also what the listener uses on its own.
+    namespace: "{{ namespace }}"
+    appName: openlineage-test-app
+    connection:
+      inline:
+        http:
+          host: openlineage-receiver.{{ namespace }}.svc.cluster.local
+          port: 5000
+{%- if dimensions.openlineage_use_tls %}
+          tls:
+            verification:
+              server:
+                caCert:
+                  secretClass: ol-ca-{{ namespace }}
+{%- endif %}
+{%- if dimensions.openlineage_use_auth %}
+          credentialsSecretName: openlineage-credentials
+{%- endif %}
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  volumes:
+    - name: script
+      configMap:
+        name: openlineage-job
+---
+# Either terminal phase. `openlineage.yaml` asserts which.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: openlineage
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

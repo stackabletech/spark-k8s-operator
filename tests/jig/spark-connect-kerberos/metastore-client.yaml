@@ -1,0 +1,60 @@
+# A second client of the metastore, the Connect server's own image with a keytab for `developer`.
+# metastore_client.sh asks for the databases with a ticket, no_ticket_client.py without one. Its
+# image is read from the server's StatefulSet, so `--image` reaches it too.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: metastore-client
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: metastore-client
+  template:
+    metadata:
+      labels:
+        app: metastore-client
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: spark
+          image: {{ vars.spark_image }}
+          command: [sleep, infinity]
+          env:
+            - name: KRB5_CONFIG
+              value: /stackable/kerberos/krb5.conf
+            - name: METASTORE_PRINCIPAL
+              value: hive/hive.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+            - name: CLIENT_PRINCIPAL
+              value: developer/metastore-client.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - name: kerberos
+              mountPath: /stackable/kerberos
+      volumes:
+        - name: kerberos
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: kerberos-{{ namespace }}
+                  secrets.stackable.tech/scope: service=metastore-client
+                  secrets.stackable.tech/kerberos.service.names: developer
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes: [ReadWriteOnce]
+                resources:
+                  requests:
+                    storage: "1"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: metastore-client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

@@ -5,6 +5,7 @@ extends: default
 
 ignore: |
   deploy/helm/**/templates
+  tests/jig
 
 rules:
   line-length: disable

@@ -1,0 +1,92 @@
+# The claim: a SparkApplication with a 63-character name runs SparkPi to completion in cluster mode,
+# reading its jar from one S3 store and writing its event log to another, and a SparkHistoryServer
+# reading that second store lists exactly that one application.
+#
+# `s3_use_tls` switches the history server's store to TLS. It shows in whether the history server
+# can read the event log at all: with a CA it does not trust, the application list stays empty.
+#
+# Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0. With the 26.7.0
+# operators, run `--set spark_version=4.1.2`, the only Spark version with a 26.7.0 image.
+dimensions:
+  - spark_version
+  - s3_use_tls
+
+tasks:
+
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+      - manifests: s3.yaml
+
+  - id: install-minio
+    needs: [setup]
+    timeout: 15m
+    steps:
+      - helm:
+          release: eventlog-minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: eventlog-minio-values.yaml
+      - helm:
+          release: test-minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: data-minio-values.yaml
+      # `helm:` never waits, so this is the one deadline for both stores.
+      - manifests: minio-assert.yaml
+
+  - id: install-history-server
+    needs: [install-minio]
+    timeout: 15m
+    steps:
+      - manifests: history.yaml
+      - manifests: history-assert.yaml
+      # Legitimately imperative: reads a file out of a running container and asks whether it parses.
+      - run: >
+          kubectl exec -n {{ namespace }} --container spark-history spark-history-node-default-0
+          -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: submit-application
+    needs: [install-minio]
+    steps:
+      - manifests: application.yaml
+
+  # The spark-submit pod lives only while the application runs, so this starts as soon as the
+  # application exists and polls until the pod is Running. A submit pod that finished before it was
+  # caught fails the task at its deadline. The driver and executor pods are not checked: they are
+  # gone too fast to catch reliably.
+  - id: check-submit-containerdebug
+    needs: [submit-application]
+    timeout: 10m
+    steps:
+      - check: >-
+          pod=$(kubectl -n {{ namespace }} get pods
+          -l batch.kubernetes.io/job-name=spark-pi-s3-1-with-a-long-name-to-test-the-maximum-length-of-63
+          --field-selector=status.phase=Running -o name)
+          && test -n "$pod"
+          && kubectl -n {{ namespace }} exec "$pod" --container spark-submit
+          -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  - id: application-succeeded
+    needs: [submit-application]
+    timeout: 15m
+    steps:
+      - manifests: application-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  # Exactly one application, the one this case ran: the history server found its event log in the
+  # bucket and parsed it. Polled, because the history server scans the bucket on an interval.
+  - id: check-history-api
+    needs: [install-history-server, application-succeeded, test-runner]
+    timeout: 3m
+    steps:
+      - check: >-
+          kubectl -n {{ namespace }} exec test-runner-0 -- bash -c
+          'n=$(curl --fail --silent http://spark-history-node:18080/api/v1/applications | jq length)
+          && echo "applications: $n" && test "$n" = 1'

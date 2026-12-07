@@ -1,0 +1,46 @@
+# `mainApplicationFile` has no `local://` scheme, so spark-submit uploads the jar to
+# `spark.kubernetes.file.upload.path` with the connection's credentials, and the driver and executor
+# download it from there. The application cannot start without the private bucket.
+#
+# The Vector agent stays off: log shipping is what the `logging` case tests.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-private-s3
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainClass: org.apache.spark.examples.SparkPi
+  mainApplicationFile: "/stackable/spark/examples/jars/spark-examples.jar"
+  sparkConf:
+    spark.kubernetes.file.upload.path: "s3a://my-bucket"
+  s3connection:
+    inline:
+      host: test-minio
+      port: 9000
+      accessStyle: Path
+      credentials:
+        secretClass: s3-creds-{{ namespace }}
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-private-s3
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

@@ -1,0 +1,35 @@
+# The claim: an application with `spark.authenticate`, `spark.network.crypto.enabled`, I/O encryption
+# and a TLS web UI runs a shuffle across two executors, its driver and every block manager refuse a
+# peer that does not hold the application's secret, and the UI answers over TLS with the plain port
+# redirecting to it.
+#
+# The refusal is what shows the transport is protected. Reading the settings back from the
+# SparkConf and running a shuffle would pass with a Spark that accepts the settings and then talks
+# plaintext. So the script sends each endpoint the client challenge a peer without the secret would
+# send, and requires Spark's own "Authentication failed." in reply, so a closed port or any other
+# error does not count. It does not show that the bytes after a successful handshake are encrypted;
+# nothing short of a packet capture would.
+#
+# With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
+# **Needs a spark-k8s-operator from release-26.11 on** for `cleanup`, which keeps the driver pod for
+# check-verdict (stackabletech/spark-k8s-operator#808).
+dimensions:
+  - spark_version
+
+tasks:
+  - id: run-application
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+
+  # The phase says only that the script failed. Its log says which check.
+  - id: check-verdict
+    needs: [run-application]
+    timeout: 1m
+    steps:
+      - run:
+          log: {labels: {spark-role: driver, app.kubernetes.io/instance: spark-encryption-crypto}}
+          container: spark
+          contains: [{$jig/regex: 'transit-encryption: .*'}]
+          lacks: [{$jig/regex: 'transit-encryption: .* FAILED .*'}]
+      - manifests: succeeded-assert.yaml

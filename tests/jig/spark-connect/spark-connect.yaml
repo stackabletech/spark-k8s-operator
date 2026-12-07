@@ -1,0 +1,135 @@
+# The claim: a SparkConnectServer with one executor serves a remote PySpark client that writes,
+# reads back and counts rows through S3 and writes and reads an Iceberg table through a Hive
+# metastore; its metrics endpoints answer; and every object the operator owns comes back after it is
+# deleted.
+#
+# `s3_use_tls` puts MinIO behind TLS. Without the truststore and the CA the operator mounts, every S3
+# read and write fails, so the client Job is what distinguishes the two values. The executor
+# assertion also checks the TLS init container and mounts by name.
+#
+# Needs a spark-k8s-operator from release-26.11 on: the owned objects coming back after deletion
+# (the `.owns()` watches) and Spark 4.1.3 are newer than 26.7.0.
+#
+# The driver and executor metrics are asked through the metrics Service, with a named metric
+# checked on each, rather than from inside the server pod.
+dimensions:
+  - spark_connect_version
+  - s3_use_tls
+
+tasks:
+
+  - id: setup
+    steps:
+      - manifests: setup.yaml
+
+  - id: install-fixtures
+    needs: [setup]
+    timeout: 15m
+    steps:
+      - helm:
+          release: minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: minio-values.yaml
+      - helm:
+          release: postgresql-hive
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "12.5.6"
+          values: postgres-values.yaml
+      # `helm:` never waits, so this is the one deadline for both.
+      - manifests: fixtures-assert.yaml
+
+  - id: install-hive
+    needs: [install-fixtures]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+      - manifests: hive-assert.yaml
+
+  - id: install-spark-connect
+    needs: [install-fixtures]
+    # The server downloads the Iceberg runtime from Maven before it is ready.
+    timeout: 15m
+    steps:
+      - manifests: connect.yaml
+      - manifests: connect-assert.yaml
+      - manifests: executor-assert.yaml
+        remains: 10s
+
+  - id: run-client
+    needs: [install-hive, install-spark-connect]
+    timeout: 10m
+    steps:
+      - manifests: client.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  - id: check-metrics
+    needs: [run-client, test-runner]
+    timeout: 5m
+    steps:
+      # The server's and the executors' Prometheus endpoints answer through the metrics Service and
+      # carry a metric each that only a live Spark exports. The server's path without the trailing
+      # slash answers a redirect to it.
+      - check:
+          http: http://spark-connect-server-metrics:4040/metrics/prometheus/
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/contains: BlockManager_memory_remainingOnHeapMem_MB_Value}}
+      - check:
+          http: http://spark-connect-server-metrics:4040/metrics/executors/prometheus
+          pod: test-runner-0
+          response: {status: 200, body: {$jig/contains: metrics_executor_memoryUsed_bytes}}
+
+  # Every object the Connect controller applies carries an owner reference and a watch: deleting it
+  # has to set off a reconcile that recreates it. `owned-assert.yaml` names every object first,
+  # rather than discovering the kinds by label at run time, so a kind that loses its labels or owner
+  # fails before the sweep instead of dropping out of it; a kind the operator starts applying is not
+  # swept until it is added there.
+  #
+  # Each deletion starts from a quiet operator, the StatefulSet rolled out and held for five
+  # seconds, so a reconcile set off by something else cannot pass the claim. The StatefulSet goes
+  # last but one because it brings a new server pod, and the Listener last because listener-operator
+  # writes its status back and the operator reconciles on that.
+  - id: delete-owned-resources
+    needs: [check-metrics]
+    timeout: 15m
+    steps:
+      - manifests: owned-assert.yaml
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
+      - delete:
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: spark-connect
+              app.kubernetes.io/managed-by: spark.stackable.tech_connect
+            ownerReferences:
+              - apiVersion: spark.stackable.tech/v1alpha1
+                kind: SparkConnectServer
+                name: spark-connect
+                controller: true
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: owned-assert.yaml
+      - manifests: connect-assert.yaml

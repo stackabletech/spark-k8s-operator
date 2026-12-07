@@ -1,0 +1,67 @@
+# Each override is set on the role and on the rolegroup: `_ROLE` only on the role, `_RG` only on the
+# rolegroup, `_FROM_RG` on both, where the rolegroup's value has to win.
+#
+# The log directory is a local path rather than an S3 bucket. The history server reading S3 is
+# `smoke`'s claim, and nothing here depends on it.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkHistoryServer
+metadata:
+  name: spark-history
+spec:
+  image:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  logFileDirectory:
+    customLogDirectory: file:///tmp/
+  sparkConf:
+    test.sparkConf: "true"
+  nodes:
+    envOverrides:
+      TEST_SPARK_HIST_VAR_ROLE: ROLE
+      TEST_SPARK_HIST_VAR_FROM_RG: ROLE
+    configOverrides:
+      security.properties:
+        test.securityProperties.role: role
+        test.securityProperties.fromRg: role
+      spark-env.sh:
+        TEST_SPARK_ENV_SH_ROLE: ROLE
+        TEST_SPARK_ENV_SH_FROM_RG: ROLE
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 1
+        envOverrides:
+          TEST_SPARK_HIST_VAR_FROM_RG: ROLEGROUP
+          TEST_SPARK_HIST_VAR_RG: ROLEGROUP
+        configOverrides:
+          security.properties:
+            test.securityProperties.fromRg: rolegroup
+            test.securityProperties.rg: rolegroup
+          spark-env.sh:
+            TEST_SPARK_ENV_SH_FROM_RG: ROLEGROUP
+            TEST_SPARK_ENV_SH_RG: ROLEGROUP
+        podOverrides:
+          spec:
+            containers:
+              - name: spark-history
+                resources:
+                  requests:
+                    cpu: 500m
+                    memory: 512Mi
+                  limits:
+                    cpu: 1500m
+                    memory: 1024Mi
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

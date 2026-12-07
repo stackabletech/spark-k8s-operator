@@ -1,0 +1,202 @@
+# The SparkApplication mirrors
+# docs/modules/spark-k8s/examples/example-sparkapp-encryption-crypto.yaml, which the docs page
+# claims works.
+#
+# The script prints one `transit-encryption:` line per check and fails after the last one, so a
+# broken setting is named in the driver's log, which check-verdict reads, rather than only turning
+# the phase to `Failed`.
+#
+# The Vector agent stays off: log shipping is what the `logging` case tests.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-job
+data:
+  my-job.py: |
+    import socket
+    import ssl
+    import struct
+    import urllib.error
+    import urllib.request
+
+    from pyspark.sql import SparkSession
+
+    failures = []
+
+    def report(name, problem):
+        if problem:
+            failures.append(name)
+            print(f"transit-encryption: FAILED {name}: {problem}", flush=True)
+        else:
+            print(f"transit-encryption: ok {name}", flush=True)
+
+    # An RpcRequest carrying a client challenge, as a peer would send first, made without the
+    # application's secret. Spark answers a challenge it cannot verify with an RpcFailure for
+    # "Authentication failed." and closes the channel. A server without `spark.authenticate` reads the
+    # same bytes as an ordinary RPC and fails differently, or answers.
+    def unauthenticated_peer(host, port):
+        challenge = bytes([0xFB])
+        for field in (b"intruder", b"\x00" * 16, b"\x00" * 64):
+            challenge += struct.pack(">i", len(field)) + field
+        frame = struct.pack(">bqi", 3, 1, len(challenge)) + challenge
+        reply = b""
+        try:
+            with socket.create_connection((host, port), timeout=30) as conn:
+                conn.sendall(struct.pack(">q", 8 + len(frame)) + frame)
+                while chunk := conn.recv(65536):
+                    reply += chunk
+        except socket.timeout:
+            # Spark closes the channel after a failed handshake. Open after 30s, it was not one.
+            if len(reply) < 9:
+                return f"{host}:{port} kept the connection open for 30s without a reply"
+        except OSError as error:
+            return f"{host}:{port}: {error!r}"
+        if len(reply) < 9:
+            return f"{host}:{port} closed the connection without a reply"
+        if reply[8] != 5:
+            return f"{host}:{port} answered with message type {reply[8]}, not an RpcFailure"
+        error = reply[21:].decode("utf-8", "replace")
+        if "Authentication failed." not in error:
+            return f"{host}:{port} refused for another reason: {error.splitlines()[0]}"
+        return None
+
+    spark = SparkSession.builder.appName("spark-encryption-crypto").getOrCreate()
+    sc = spark.sparkContext
+    conf = sc.getConf()
+
+    for key, expected in {
+        "spark.authenticate": "true",
+        "spark.network.crypto.enabled": "true",
+        "spark.io.encryption.enabled": "true",
+        "spark.io.encryption.keySizeBits": "256",
+        "spark.ssl.ui.enabled": "true",
+    }.items():
+        actual = conf.get(key, None)
+        report(f"conf {key}", None if actual == expected else f"expected {expected!r}, got {actual!r}")
+
+    # A shuffle across both executors, so the encrypted block transfer and the encrypted shuffle
+    # files are used and not only configured.
+    counts = (
+        sc.parallelize(range(7000), 8)
+        .map(lambda i: (i % 7, 1))
+        .reduceByKey(lambda a, b: a + b)
+        .collectAsMap()
+    )
+    report("shuffle", None if counts == {i: 1000 for i in range(7)} else f"unexpected result {counts}")
+
+    # The driver's RPC endpoint, and the block manager of the driver and each executor, which serve
+    # the shuffle blocks.
+    driver_host = conf.get("spark.driver.host")
+    report("driver RPC refuses an unauthenticated peer",
+           unauthenticated_peer(driver_host, int(conf.get("spark.driver.port"))))
+    block_managers = [(info.host(), info.port()) for info in sc._jsc.sc().statusTracker().getExecutorInfos()]
+    report("three block managers", None if len(block_managers) == 3 else f"found {block_managers}")
+    for host, port in block_managers:
+        report(f"block manager {host}:{port} refuses an unauthenticated peer", unauthenticated_peer(host, port))
+
+    # The TLS listener binds to the UI port plus 400, and the plain port redirects to it. The
+    # certificate is issued by secret-operator's CA, which is not in the image's trust store, so only
+    # the handshake is checked.
+    ui_port = int(conf.get("spark.ui.port", "4040"))
+    tls_port = ui_port + 400
+    try:
+        with urllib.request.urlopen(
+            f"https://localhost:{tls_port}/", context=ssl._create_unverified_context(), timeout=30
+        ) as response:
+            report("TLS UI", None if response.status == 200 else f"returned {response.status}")
+    except Exception as error:
+        report("TLS UI", repr(error))
+
+    class NoRedirects(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    try:
+        urllib.request.build_opener(NoRedirects).open(f"http://localhost:{ui_port}/", timeout=30)
+        report("plain UI redirects", f"port {ui_port} answered without a redirect")
+    except urllib.error.HTTPError as error:
+        location = error.headers["Location"] or ""
+        report("plain UI redirects",
+               None if error.code == 302 and location.startswith("https://") and f":{tls_port}" in location
+               else f"port {ui_port} returned {error.code} to {location!r}")
+    except Exception as error:
+        report("plain UI redirects", repr(error))
+
+    spark.stop()
+    if failures:
+        raise SystemExit(f"{len(failures)} checks failed: {', '.join(failures)}")
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-encryption-crypto
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/jobs/my-job.py
+  # Keep the finished driver pod, so check-verdict can read its log.
+  cleanup:
+    afterSucceeded: 1h
+    afterFailed: 1h
+  sparkConf:
+    spark.authenticate: "true"
+    spark.network.crypto.enabled: "true"
+    spark.io.encryption.enabled: "true"
+    spark.io.encryption.keySizeBits: "256"
+    spark.ssl.ui.enabled: "true"
+    spark.ssl.ui.keyStore: /stackable/tls/keystore.p12
+    spark.ssl.ui.keyStorePassword: ""
+    spark.ssl.ui.keyStoreType: PKCS12
+    spark.ssl.ui.protocol: TLSv1.3
+  job:
+    config:
+      volumeMounts:
+        - name: jobs
+          mountPath: /stackable/spark/jobs
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: &mounts
+        - name: jobs
+          mountPath: /stackable/spark/jobs
+        - name: tls
+          mountPath: /stackable/tls
+  executor:
+    replicas: 2
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: *mounts
+  volumes:
+    - name: jobs
+      configMap:
+        name: my-job
+    - name: tls
+      ephemeral:
+        volumeClaimTemplate:
+          metadata:
+            annotations:
+              secrets.stackable.tech/class: tls
+              secrets.stackable.tech/scope: pod
+              secrets.stackable.tech/format: tls-pkcs12
+          spec:
+            accessModes: ["ReadWriteOnce"]
+            resources:
+              requests:
+                storage: "1"
+            storageClassName: secrets.stackable.tech
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-encryption-crypto
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

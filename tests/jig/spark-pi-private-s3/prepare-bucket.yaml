@@ -1,0 +1,42 @@
+# Creates `my-bucket` with MinIO's default policy, which admits no anonymous request, and reads the
+# policy back. A pod that does it once and exits; the `until` waits for MinIO to answer.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prepare-bucket
+spec:
+  restartPolicy: Never
+  containers:
+    - name: minio-client
+      image: docker.io/bitnamilegacy/minio-client:2023.3.20-debian-11-r1
+      command:
+        - bash
+        - -euo
+        - pipefail
+        - -c
+        - |
+          until mc alias set test-minio http://test-minio:9000 "$ROOT_USER" "$ROOT_PASSWORD"; do sleep 2; done
+          mc mb --ignore-existing test-minio/my-bucket
+          mc anonymous get test-minio/my-bucket | grep -q 'is `private`'
+      env:
+        - name: ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: root-user
+        - name: ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: minio-credentials
+              key: root-password
+        - name: HOME
+          value: /tmp
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: prepare-bucket
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded

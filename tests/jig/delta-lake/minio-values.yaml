@@ -1,5 +1,4 @@
-# Upstream's helm-bitnami-minio-values.yaml, with the bucket provisioned by the chart rather than
-# by upstream's minio-client pod.
+# The chart provisions the bucket, so no step has to create it.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

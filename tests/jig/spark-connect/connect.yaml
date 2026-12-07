@@ -1,10 +1,7 @@
+# The server loads the Iceberg runtime for its Spark minor version from Maven at startup, the one
+# built for Scala 2.13: every value of `spark_connect_version` is a Spark 4.
 #
-# The server loads the Iceberg runtime for its Spark minor version from Maven at startup. Upstream
-# picks Scala 2.12 for Spark 3 and 2.13 for Spark 4; every value of `spark_connect_version` is a
-# Spark 4, so only the 2.13 branch is kept.
-#
-# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`. Log shipping is what the
-# `logging` case tests.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: v1
 kind: ConfigMap
 metadata:

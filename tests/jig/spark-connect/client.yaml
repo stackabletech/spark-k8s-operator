@@ -1,8 +1,7 @@
-#
 # The client script generates 1000 rows, writes them to `ingest-bucket`, reads them back and asserts
 # the count, writes statistics to `stats-bucket`, and writes and reads an Iceberg table through the
 # Hive metastore. It exits non-zero on any failure, so the Job succeeding is the claim. A failing
-# client restarts until the task's deadline, as upstream's does; only then does the report show it.
+# client restarts until the task's deadline; only then does the report show it.
 #
 # The client image's Spark version has to match the server's, so it takes the dimension's version.
 apiVersion: v1
@@ -122,7 +121,7 @@ metadata:
 spec:
   template:
     spec:
-      # As upstream: a client that started while the server was still busy with its executors retries.
+      # A client that started while the server was still busy with its executors retries.
       restartPolicy: OnFailure
       activeDeadlineSeconds: 600
       containers:

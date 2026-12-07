@@ -1,5 +1,5 @@
-# Upstream's helm-bitnami-minio-values.yaml, unchanged. The root credentials come from the Secret
-# `minio-credentials` in setup.yaml, the one the S3 connection reads.
+# The root credentials come from the Secret `minio-credentials` in setup.yaml, the one the S3
+# connection reads.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

@@ -1,4 +1,4 @@
-# Upstream's helm-bitnami-eventlog-minio-values.yaml, unchanged. The history server's event logs go here.
+# The history server's event logs go here.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

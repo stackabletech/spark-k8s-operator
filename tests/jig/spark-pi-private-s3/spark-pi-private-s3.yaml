@@ -1,23 +1,15 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/spark-pi-private-s3.
-#
 # The claim: SparkPi runs from a jar spark-submit uploads to a MinIO bucket that admits no anonymous
 # request, with the credentials of an inline S3 connection, and the same application without
 # credentials is refused by MinIO.
 #
-# Upstream asserts only that the application succeeded (10-assert.yaml:12). MinIO's default policy
-# is what makes the bucket private, and nothing checks it: an operator that dropped the
-# credentials would pass against a bucket left open. Here prepare-bucket reads the policy back, and
-# `refused-without-credentials` requires spark-submit's log to name MinIO's `AccessDenied` on
-# `s3a://my-bucket`, so the upload fails for want of credentials and not for a host that is not
-# there. The bucket is part of the match because MinIO refuses an anonymous request for a bucket that
-# does not exist with the same AccessDenied.
+# MinIO's default policy is what makes the bucket private, and the application succeeding does not
+# show it: an operator that dropped the credentials would pass against a bucket left open. So
+# prepare-bucket reads the policy back, and `refused-without-credentials` requires spark-submit's
+# log to name MinIO's `AccessDenied` on `s3a://my-bucket`, so the upload fails for want of
+# credentials and not for a host that is not there. The bucket is part of the match because MinIO
+# refuses an anonymous request for a bucket that does not exist with the same AccessDenied.
 #
 # With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
-#
-# Left out of upstream:
-# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
-# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
-#   CI sets `VECTOR_AGGREGATOR`.
 dimensions:
   - spark_version
 

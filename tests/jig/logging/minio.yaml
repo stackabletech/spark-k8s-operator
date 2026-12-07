@@ -1,7 +1,7 @@
 # The S3 store the history server reads its event logs from.
 #
 # The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
-# once would otherwise share one object. Upstream's fixed name cannot run its matrix in parallel.
+# once would otherwise share one object.
 apiVersion: v1
 kind: Secret
 metadata:

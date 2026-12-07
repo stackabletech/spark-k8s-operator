@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/logging.
-#
 # Checks that every container of a SparkHistoryServer and of four SparkApplications ships its log
 # output to a Vector aggregator, for automatic and custom log configuration. The aggregator's config
 # filters events per pod and container, and `test_log_aggregation.py` fails on any filter that
@@ -8,9 +6,6 @@
 #
 # Each `spark_version` value runs the same claim, because the log files are written by that image's
 # log4j2 and Python.
-#
-# Upstream's `00-serviceaccount.yaml.j2` declares a ServiceAccount, and an OpenShift SCC Role for it,
-# that nothing in the case uses. It is left out.
 #
 # The agent config includes the `containerdebug` logs, which spark-k8s-operator ships from
 # release-26.11 on, so the aggregation check fails against 26.7.0. With the 26.7.0 operators, only
@@ -46,8 +41,7 @@ tasks:
       - manifests: minio-assert.yaml
 
   # The history server refuses to start when its log directory does not exist, and an S3 prefix
-  # exists only once something is under it. A check rather than upstream's `sleep 10`, so it retries
-  # until MinIO answers.
+  # exists only once something is under it. A check, so it retries until MinIO answers.
   - id: prepare-bucket
     needs: [install-minio]
     timeout: 3m

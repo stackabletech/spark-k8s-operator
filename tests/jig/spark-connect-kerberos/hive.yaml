@@ -1,5 +1,5 @@
-# Migrated from 07_hive.yaml.j2. A Hive metastore that admits only clients authenticated over
-# SASL/GSSAPI, keeping its warehouse in S3; no HDFS.
+# A Hive metastore that admits only clients authenticated over SASL/GSSAPI, keeping its warehouse
+# in S3; no HDFS.
 apiVersion: v1
 kind: Secret
 metadata:

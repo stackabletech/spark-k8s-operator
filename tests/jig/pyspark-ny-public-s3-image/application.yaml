@@ -1,8 +1,8 @@
 # The script comes from the `ny-tlc-report` image, its input from the public bucket through an S3
 # connection without credentials, and `tabulate` from PyPI at submit time.
 #
-# `--output` is not upstream's: the report is written back to the bucket, so check_ny_tlc_report.py
-# can compare it with one computed from the CSV.
+# `--output` writes the report back to the bucket, so check_ny_tlc_report.py can compare it with
+# one computed from the CSV.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
 metadata:

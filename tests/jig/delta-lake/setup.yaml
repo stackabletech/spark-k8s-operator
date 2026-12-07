@@ -1,5 +1,3 @@
-# Migrated from 10-s3-secret.yaml.
-#
 # The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
 # once would otherwise share one object.
 apiVersion: v1

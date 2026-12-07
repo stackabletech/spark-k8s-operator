@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/spark-history-server.
-#
 # The claim: two SparkApplications built from one SparkApplicationTemplate run SparkPi and log to
 # S3, a SparkHistoryServer reading that bucket lists both as completed, its JMX exporter scrapes
 # without error, and every object the history controller owns comes back after it is deleted.
@@ -12,16 +10,13 @@
 # (the `.owns()` watches) are newer than 26.7.0. With 26.7.0 operators, also run
 # `--set spark_version=4.1.2`.
 #
-# Not upstream's:
-# - The listing has to hold two completed applications. Upstream counts entries (20-test-logs.yaml:19),
-#   so an application the history server lists as incomplete passes.
-# - The metrics check requires `jmx_scrape_error 0`; upstream's passes on the metric's name alone
-#   (30-install-test-container.yaml:32), which the exporter also reports when the scrape failed.
-# - The sweep names every owned object first (history-assert.yaml), where upstream discovers them by
-#   label at run time (40-delete-owned-resources.yaml); see spark-connect for why.
-#
-# Left out of upstream: the `integration-tests-sa` ServiceAccount and Role nothing runs as, and the
-# Vector aggregator discovery ConfigMap, used only when Stackable's CI sets `VECTOR_AGGREGATOR`.
+# How it checks:
+# - The listing has to hold two completed applications. Counting entries would pass with an
+#   application the history server lists as incomplete.
+# - The metrics check requires `jmx_scrape_error 0`. The metric's name alone would pass, since the
+#   exporter also reports it when the scrape failed.
+# - The sweep names every owned object first (history-assert.yaml) rather than discovering them by
+#   label at run time; see spark-connect for why.
 dimensions:
   - spark_version
   - s3_use_tls
@@ -81,9 +76,9 @@ tasks:
     needs: [install-history-server, test-runner]
     timeout: 2m
     steps:
-      # Upstream passes when the text contains `jmx_scrape_error`, which the exporter reports with the
-      # value 1 when it cannot read JMX. Here the scrape has to have succeeded and the JVM's own
-      # metrics have to be there.
+      # The scrape has to have succeeded and the JVM's own metrics have to be there. The exporter
+      # reports `jmx_scrape_error` with the value 1 when it cannot read JMX, so its name alone is
+      # not enough.
       - check:
           http: &metrics http://spark-history-node-default-metrics:18081/metrics
           pod: test-runner-0

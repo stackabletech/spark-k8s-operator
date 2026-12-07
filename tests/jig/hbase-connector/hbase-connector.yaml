@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/hbase-connector.
-#
 # The claim: a PySpark application using the HBase connector shipped in the Spark image writes
 # three rows to a new HBase table and reads them back through full, point, range and value scans,
 # and HBase's own shell finds the same rows in the table afterwards.
@@ -10,15 +8,10 @@
 # stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did, and
 # every assertion in it is decoration.
 #
-# Not upstream's:
-# - Every `spark_version`. Upstream leaves 4.1.2 out to save a run.
-# - The script's ConfigMap is `test-hbase-script`. Upstream names it `test-hbase`, which is the
-#   HBase discovery ConfigMap the operator writes, so both end up in one object with two owners.
+# The script's ConfigMap is `test-hbase-script`, not `test-hbase`: that is the HBase discovery
+# ConfigMap the operator writes, and both would end up in one object with two owners.
 #
-# Left out of upstream:
-# - 00-serviceaccount.yaml.j2: nothing runs as `integration-tests-sa`.
-# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
-#   CI sets `VECTOR_AGGREGATOR`. The Vector agent is off everywhere.
+# The Vector agent is off everywhere: log shipping is what the `logging` case tests.
 dimensions:
   - spark_version
 

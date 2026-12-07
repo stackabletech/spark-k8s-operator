@@ -1,4 +1,3 @@
-# Migrated from 04-install-hbase.yaml.j2 and 04-assert.yaml.
 apiVersion: hbase.stackable.tech/v1alpha1
 kind: HbaseCluster
 metadata:

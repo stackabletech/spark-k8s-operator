@@ -1,5 +1,3 @@
-# Migrated from 10-deploy-history-server.yaml.j2 and 10-assert.yaml.
-#
 # `hdfs:////` names no host, so the history server reads the event logs from the default file
 # system of the core-site.xml it finds. That file comes from the HDFS discovery ConfigMap, mounted
 # and put on HADOOP_CONF_DIR by hand: `customLogDirectory` leaves reaching the store to the user.

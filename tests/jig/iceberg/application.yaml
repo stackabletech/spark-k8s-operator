@@ -1,5 +1,3 @@
-# Migrated from 10-deploy-spark-app.yaml.j2 and 10-assert.yaml.j2.
-#
 # The `local` catalog keeps its warehouse in /tmp of whichever pod touches it: the driver writes the
 # table metadata to its own, the executor the data files to its own. Reading back works because one
 # executor wrote the files and the same executor reads them; a second executor would make the read
@@ -61,10 +59,10 @@ metadata:
   name: pyspark-iceberg
 spec:
   sparkImage:
-{%- if dimensions.spark_connect_version.custom_image %}
-    custom: "{{ dimensions.spark_connect_version.custom_image }}"
+{%- if dimensions.spark_iceberg_version.custom_image %}
+    custom: "{{ dimensions.spark_iceberg_version.custom_image }}"
 {%- endif %}
-    productVersion: "{{ dimensions.spark_connect_version.version }}"
+    productVersion: "{{ dimensions.spark_iceberg_version.version }}"
     pullPolicy: IfNotPresent
   mode: cluster
   mainApplicationFile: "local:///stackable/spark/jobs/write-to-iceberg.py"
@@ -88,7 +86,7 @@ spec:
         enableVectorAgent: false
   deps:
     packages:
-{%- set spark = dimensions.spark_connect_version.version | split(pat=".") %}
+{%- set spark = dimensions.spark_iceberg_version.version | split(pat=".") %}
       - "org.apache.iceberg:iceberg-spark-runtime-{{ spark[0] }}.{{ spark[1] }}_2.13:{{ consts.iceberg_version }}"
   volumes:
     - name: script

@@ -81,7 +81,7 @@ data:
         httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
     httpd.serve_forever()
 ---
-# A StatefulSet rather than upstream's Deployment, so `check_lineage.py` can name the pod it runs in.
+# A StatefulSet rather than a Deployment, so `check_lineage.py` can name the pod it runs in.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

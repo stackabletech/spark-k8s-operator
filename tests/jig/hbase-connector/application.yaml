@@ -1,5 +1,3 @@
-# Migrated from 10-deploy-spark-app.yaml.j2 and 10-assert.yaml.
-#
 # The connector finds HBase through the hbase-site.xml on the classpath, which is the HBase
 # discovery ConfigMap's, and HBase's HDFS through core-site.xml and hdfs-site.xml from the HDFS one.
 # Without them HBaseConfiguration.create() looks for a ZooKeeper on localhost.

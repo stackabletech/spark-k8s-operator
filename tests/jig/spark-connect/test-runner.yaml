@@ -1,5 +1,4 @@
-# Migrated from the `python` Pod in 40-install-test-container.yaml: Python with `requests`, to ask the
-# metrics Service from inside the cluster.
+# Python with `requests`, to ask the metrics Service from inside the cluster.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

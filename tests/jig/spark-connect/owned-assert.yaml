@@ -1,5 +1,5 @@
-# Migrated from 60-assert.yaml. Every object the delete sweep has to reach, by name, with the labels
-# the sweep selects on and the controller reference that has to survive a recreation.
+# Every object the delete sweep has to reach, by name, with the labels the sweep selects on and the
+# controller reference that has to survive a recreation.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

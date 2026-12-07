@@ -1,5 +1,3 @@
-# Migrated from 40-spark-app.yaml.j2 and 40-assert.yaml.
-#
 # The script exits non-zero on any failure, and the operator copies the driver's exit into the
 # phase, so `Succeeded` is the claim. A failed driver pod is kept for a day, so a failure report shows
 # the last lines of its log.

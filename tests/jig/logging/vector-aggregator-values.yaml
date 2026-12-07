@@ -1,12 +1,11 @@
-# Upstream's spark-vector-aggregator-values.yaml.j2 without the optional forwarding to
-# `VECTOR_AGGREGATOR`, which only Stackable's CI sets.
+# The aggregator does not forward to a `VECTOR_AGGREGATOR`.
 #
 # One filter per pod and container. `job` and `requirements` are the init containers of the driver
 # and executor pods: `job` copies the application from the `image:` and `requirements` runs pip. They
 # exit within seconds, so a log they wrote and never shipped leaves their filter empty, and
 # `test_log_aggregation.py` names it.
-# `filteredSparkHistoryAutomaticLogConfigPreparedLogs` is added: upstream mounts the prepared logs
-# but only checks that none of the invalid ones arrive, not that the valid ones do.
+# `filteredSparkHistoryAutomaticLogConfigPreparedLogs` counts the valid prepared events, so they
+# have to arrive, besides none of the invalid ones getting through.
 ---
 role: Aggregator
 service:

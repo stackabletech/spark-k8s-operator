@@ -1,6 +1,3 @@
-# Ported from stackabletech/jig `tests/spark-k8s`, level with the kuttl suite in `tests/templates` at
-# commit 4c249eaa83 (2026-12-03).
-#
 # Convention: snake_case for all keys, so Tera dot notation works (`dimensions.spark_version`).
 
 consts:
@@ -34,10 +31,17 @@ dimensions:
     values: ["4.1.2", "4.1.3", "4.2.0"]
     default: "4.2.0"
 
-  # The Spark versions `spark-connect` and `iceberg` run on. A separate dimension rather than
-  # `spark_version`, because a case can only narrow a dimension to `last`, and 4.2.0 has no Iceberg
-  # runtime release yet.
+  # The Spark versions `spark-connect` and `spark-connect-kerberos` run on. A separate dimension
+  # rather than `spark_version`, because a case can only narrow a dimension to `last`, and the
+  # Connect server loads the Iceberg runtime, which has no release for Spark 4.2 yet.
   spark_connect_version:
+    type: image
+    values: ["4.1.2", "4.1.3"]
+    default: "4.1.3"
+
+  # The Spark versions `iceberg` runs on: those with an iceberg-spark-runtime release, which 4.2.0
+  # does not have yet. Its own dimension, so it moves with Iceberg and not with Spark Connect.
+  spark_iceberg_version:
     type: image
     values: ["4.1.2", "4.1.3"]
     default: "4.1.3"
@@ -61,6 +65,7 @@ presets:
     set:
       spark_version: last
       spark_connect_version: last
+      spark_iceberg_version: last
       s3_use_tls: "true"
       openlineage_use_tls: "true"
       openlineage_use_auth: "true"

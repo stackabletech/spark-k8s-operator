@@ -1,4 +1,4 @@
-# Upstream's helm-bitnami-minio-values.yaml, unchanged. The application's data and uploaded jar go here.
+# The application's data and uploaded jar go here.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

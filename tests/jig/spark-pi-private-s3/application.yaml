@@ -1,9 +1,8 @@
-#
 # `mainApplicationFile` has no `local://` scheme, so spark-submit uploads the jar to
 # `spark.kubernetes.file.upload.path` with the connection's credentials, and the driver and executor
 # download it from there. The application cannot start without the private bucket.
 #
-# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
 metadata:

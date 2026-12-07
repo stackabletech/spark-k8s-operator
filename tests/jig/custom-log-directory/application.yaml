@@ -1,5 +1,3 @@
-# Migrated from 11-deploy-spark-app.yaml.j2 and 11-assert.yaml.
-#
 # The driver writes the event log, so only the driver needs core-site.xml, on its classpath, to
 # resolve `hdfs:////` to the HDFS nameservice.
 apiVersion: spark.stackable.tech/v1alpha1

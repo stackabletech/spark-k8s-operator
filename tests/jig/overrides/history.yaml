@@ -1,9 +1,8 @@
-#
 # Each override is set on the role and on the rolegroup: `_ROLE` only on the role, `_RG` only on the
 # rolegroup, `_FROM_RG` on both, where the rolegroup's value has to win.
 #
-# The log directory is a local path rather than upstream's S3 bucket behind TLS. The history server
-# reading S3 is `smoke`'s claim, and nothing here depends on it.
+# The log directory is a local path rather than an S3 bucket. The history server reading S3 is
+# `smoke`'s claim, and nothing here depends on it.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkHistoryServer
 metadata:

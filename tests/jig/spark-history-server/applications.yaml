@@ -1,11 +1,10 @@
-#
 # Both applications declare only the fields the CRD requires and take the rest from the template:
 # the S3 connection, the upload path and the event-log directory. The jar has no `local://` scheme,
 # so spark-submit uploads it to `my-bucket` through the template's connection; without the merge
 # neither application could start, and without the merged `logFileDirectory` the history server
 # would list nothing.
 #
-# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplicationTemplate
 metadata:

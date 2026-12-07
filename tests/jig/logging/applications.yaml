@@ -1,9 +1,7 @@
-# Migrated from 06- to 09-deploy-*-log-config-*-app.yaml.j2: four applications, a JVM one with an
-# `image:` (so its pods get the `job` init container) and a Python one with `requirements` (so they
-# get the `requirements` init container), each with automatic and with custom log configuration.
-#
-# Upstream declares the same custom log4j2 ConfigMap twice, as `spark-log-config` and
-# `pyspark-log-config`. Both custom applications use the one here.
+# Four applications, a JVM one with an `image:` (so its pods get the `job` init container) and a
+# Python one with `requirements` (so they get the `requirements` init container), each with
+# automatic and with custom log configuration. Both custom applications use the one custom log4j2
+# ConfigMap here.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -1,4 +1,4 @@
-# The SparkApplication mirrors upstream's
+# The SparkApplication mirrors
 # docs/modules/spark-k8s/examples/example-sparkapp-encryption-crypto.yaml, which the docs page
 # claims works.
 #
@@ -6,7 +6,7 @@
 # broken setting is named in the driver's log, which check-verdict reads, rather than only turning
 # the phase to `Failed`.
 #
-# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: v1
 kind: ConfigMap
 metadata:

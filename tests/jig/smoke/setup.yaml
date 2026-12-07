@@ -1,10 +1,5 @@
-#
 # The SecretClasses are cluster-scoped, so their names carry the namespace: two combinations running
-# at once would otherwise share one object. Upstream's fixed names cannot run its matrix in
-# parallel.
-#
-# Upstream's `integration-tests-sa` ServiceAccount and its OpenShift SCC Role are left out: nothing
-# in the case runs as that ServiceAccount.
+# at once would otherwise share one object.
 apiVersion: v1
 kind: LimitRange
 metadata:

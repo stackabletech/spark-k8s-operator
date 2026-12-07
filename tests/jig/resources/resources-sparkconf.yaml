@@ -15,7 +15,7 @@ spec:
   mode: cluster
   mainClass: org.apache.spark.examples.SparkALS
   mainApplicationFile: "local:///stackable/spark/examples/jars/spark-examples.jar"
-  # Movies, users, features, iterations, slices. With upstream's default of five iterations the
+  # Movies, users, features, iterations, slices. With the example's default of five iterations the
   # executor lives about five seconds, which a 5s poll interval can miss; 600 keep it for about 60.
   args: ["100", "500", "10", "600", "2"]
   sparkConf:

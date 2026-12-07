@@ -1,5 +1,5 @@
-# Upstream's helm-bitnami-minio-values.yaml, unchanged. The chart generates the root credentials into
-# the Secret `test-minio`, which prepare-bucket.yaml reads.
+# The chart generates the root credentials into the Secret `test-minio`, which prepare-bucket.yaml
+# reads.
 global:
   security:
     allowInsecureImages: true # needed starting with Chart version 14.9.0 if modifying images

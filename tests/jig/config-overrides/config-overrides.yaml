@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/config-overrides.
-#
 # The claim: `configOverrides` for `spark-env.sh` and `security.properties` reach the process they
 # are declared for, also when a custom log configuration replaces the operator's ConfigMap.
 #

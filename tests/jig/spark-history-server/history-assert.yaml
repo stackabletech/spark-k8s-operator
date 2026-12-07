@@ -1,10 +1,8 @@
-# Migrated from 06-assert.yaml and 40-assert.yaml, and the owned-object list the sweep in
-# 40-delete-owned-resources.yaml discovers by label at run time. Every object the history controller
-# applies is named here, with its owner, so one that loses its labels or owner fails here instead of
-# dropping out of the sweep.
+# Every object the history controller applies is named here, with its owner, so one that loses its
+# labels or owner fails here instead of dropping out of the sweep.
 #
-# Upstream's `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod template
-# once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by timing.
+# The StatefulSet's `generation` is not pinned: the restarter rewrites the pod template once a
+# mounted Secret or ConfigMap settles, so a pinned counter passes or fails by timing.
 # `spark-defaults.conf` is compared whole: it is what the operator renders from the
 # bucket and connection, and the endpoint's scheme is where `s3_use_tls` shows.
 apiVersion: apps/v1

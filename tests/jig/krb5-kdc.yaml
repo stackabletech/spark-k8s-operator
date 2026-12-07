@@ -1,4 +1,4 @@
-{#- A copy of ../kafka/krb5-kdc.yaml, with the realm a const: upstream's `kerberos-realm` has one value here. #}
+{#- An MIT KDC, with the realm a const: the suite runs one realm. #}
 {%- set realm = consts.kerberos_realm %}
 ---
 apiVersion: v1

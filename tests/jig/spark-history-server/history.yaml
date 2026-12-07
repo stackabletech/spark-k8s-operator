@@ -1,6 +1,4 @@
-#
-# The Vector agent stays off: upstream turns it on only when Stackable's CI sets
-# `VECTOR_AGGREGATOR`, and log shipping is what the `logging` case tests.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: v1
 kind: ConfigMap
 metadata:

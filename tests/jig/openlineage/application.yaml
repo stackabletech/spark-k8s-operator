@@ -1,4 +1,3 @@
-#
 # The job reads a CSV file, so the listener has an input dataset to report, and its SQL execution is
 # what makes the listener emit a job event besides the application's own. The file is in the
 # ConfigMap the driver and the executor both mount, so the executor that reads it finds it. Nothing
@@ -41,8 +40,8 @@ spec:
   mode: cluster
   mainApplicationFile: "local:///stackable/spark/jobs/openlineage-job.py"
   lineage:
-    # The run's namespace, so an event from another run cannot match. Upstream leaves the default,
-    # `default`, which is also what the listener uses on its own.
+    # The run's namespace, so an event from another run cannot match. The default is `default`,
+    # which is also what the listener uses on its own.
     namespace: "{{ namespace }}"
     appName: openlineage-test-app
     connection:

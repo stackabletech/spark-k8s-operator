@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/graceful-shutdown.
-#
 # The claim: deleting a busy executor's pod makes its JVM run its shutdown hooks, a replacement
 # executor takes its place, and deleting the driver's pod makes the driver ask every executor to
 # shut down. Both need SIGTERM to reach the JVM through the container's entrypoint, which is what
@@ -11,9 +9,7 @@
 # The scripts are shell because the evidence is in container logs, read while the pod is being
 # deleted, and timed from the deletion.
 #
-# Left out of upstream:
-# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
-#   CI sets `VECTOR_AGGREGATOR`. The Vector agent is off everywhere.
+# The Vector agent is off everywhere: log shipping is what the `logging` case tests.
 dimensions:
   - spark_version
 

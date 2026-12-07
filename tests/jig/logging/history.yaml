@@ -1,5 +1,3 @@
-# Migrated from 04-create-configmap-with-prepared-logs.yaml and 05-deploy-history-server.yaml.j2.
-#
 # Deliberately malformed events beside valid ones, mounted into the automatic rolegroup's vector
 # container so the agent tails them. The aggregator counts the valid ones and fails on any invalid
 # one that gets through.

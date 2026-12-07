@@ -1,4 +1,4 @@
-# Migrated from 10-install-test-runner.yaml. Has `grpcurl`, which test_log_aggregation.py calls.
+# The pod test_log_aggregation.py runs in. It has `grpcurl`, which the script calls.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

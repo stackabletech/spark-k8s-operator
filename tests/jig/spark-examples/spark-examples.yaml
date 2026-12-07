@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/spark-examples.
-#
 # The claim: Spark's alternating least squares example (`org.apache.spark.examples.SparkALS`) from
 # the image's bundled examples jar runs to completion in cluster mode, with a driver and an
 # executor the operator's pod templates configured, on every Spark version.

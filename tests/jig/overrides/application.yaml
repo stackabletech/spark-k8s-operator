@@ -1,5 +1,3 @@
-# Migrated from 10-deploy-spark-app.yaml.j2.
-#
 # `check_overrides.py` runs as the driver and has a task on the executor report what it sees. It
 # exits non-zero on any mismatch, and the operator copies the driver's exit into the phase.
 apiVersion: v1

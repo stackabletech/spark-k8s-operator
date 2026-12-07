@@ -1,9 +1,8 @@
-#
 # The phase is the result. The operator copies it from the driver pod, which only reaches
 # `Succeeded` when SparkPi's JVM exits 0.
 #
 # The owned objects are named after the 63-character application name with a suffix, which is where
-# a truncation bug would show. Upstream's full label sets are left out, as for the history server.
+# a truncation bug would show. The full label sets are left out, as for the history server.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
 metadata:

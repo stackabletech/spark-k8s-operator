@@ -1,24 +1,17 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/pyspark-ny-public-s3.
-#
 # The claim: a PySpark application whose script, input and output are in an S3 bucket open to
 # anonymous access, reached through an S3 connection without credentials, installs its pip
 # requirements, and writes the report the data says it should.
 #
-# The bucket is a MinIO in the test namespace, as upstream's is; "public" is MinIO's anonymous
+# The bucket is a MinIO in the test namespace; "public" is MinIO's anonymous
 # policy, not a bucket on the internet. `deps.requirements` installs `tabulate` from PyPI, so the
 # driver needs access to it.
 #
-# Upstream asserts `Succeeded` and nothing else (10-assert.yaml:12). The report is printed and never
-# read, so a script that computed the wrong figures, or a CSV read as empty, passes. Here the
-# report is written back to the bucket and compared with one computed from the CSV without Spark.
+# The report is written back to the bucket and compared with one computed from the CSV without
+# Spark. `Succeeded` alone would pass with a script that computed the wrong figures, or a CSV read
+# as empty.
 #
 # Needs a spark-k8s-operator from release-26.11 on for Spark 4.1.3 and 4.2.0, and Spark images from
 # stackabletech/docker-images#1595 on: before it the driver exits 0 whatever the script did.
-#
-# Left out of upstream:
-# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
-# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
-#   CI sets `VECTOR_AGGREGATOR`.
 dimensions:
   - spark_version
 

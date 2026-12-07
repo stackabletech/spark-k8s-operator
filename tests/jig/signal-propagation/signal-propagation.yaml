@@ -1,5 +1,3 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/signal-propagation.
-#
 # The claim: a PySpark application that fails after doing real work ends `Failed`, and its driver
 # pod terminates although a Vector agent runs beside the Spark container.
 #
@@ -15,8 +13,7 @@
 # spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
 # (stackabletech/spark-k8s-operator#808).
 #
-# Also checked: the Vector agent is on in every run. Upstream enables it only when its CI provides
-# `VECTOR_AGGREGATOR`, so without one the post hook goes unexercised.
+# The Vector agent is on in every run, so the post hook is exercised every time.
 dimensions:
   - spark_version
 

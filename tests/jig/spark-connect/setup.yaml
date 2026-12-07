@@ -1,11 +1,7 @@
-#
 # The SecretClasses are cluster-scoped, so their names carry the namespace: two combinations running
 # at once would otherwise share one object. They are short on purpose: the operator names the pod
 # volumes `<class>-s3-credentials` and `<class>-ca-cert`, and a volume name has to fit in 63
-# characters. Upstream's fixed names cannot run its matrix in parallel.
-#
-# Upstream's `integration-tests-sa` ServiceAccount and its OpenShift SCC Role are left out: nothing
-# in the case runs as that ServiceAccount.
+# characters.
 apiVersion: v1
 kind: Secret
 metadata:

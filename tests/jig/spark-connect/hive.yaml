@@ -1,7 +1,4 @@
 # The Hive metastore the Iceberg catalog `lakehouse` uses.
-#
-# Upstream applies this through `envsubst '$NAMESPACE'`, which substitutes nothing: the file names
-# no namespace. It is applied as it is.
 apiVersion: v1
 kind: Secret
 metadata:

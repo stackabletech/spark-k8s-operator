@@ -12,7 +12,7 @@ spec:
   mode: cluster
   mainClass: org.apache.spark.examples.SparkALS
   mainApplicationFile: "local:///stackable/spark/examples/jars/spark-examples.jar"
-  # Movies, users, features, iterations, slices. With upstream's default of five iterations the
+  # Movies, users, features, iterations, slices. With the example's default of five iterations the
   # executor lives about five seconds, which a 5s poll interval can miss; 600 keep it for about 60.
   args: ["100", "500", "10", "600", "2"]
   sparkConf:
@@ -83,8 +83,8 @@ spec:
           cpu: 300m
           memory: 1Gi
 ---
-# Upstream asserts the spark-submit Pod, found by its `job-name` label. The Job's template is the
-# same claim under a name an assertion can address.
+# The Job's template rather than the spark-submit Pod, which has no fixed name: the same claim under
+# a name an assertion can address.
 apiVersion: batch/v1
 kind: Job
 metadata:

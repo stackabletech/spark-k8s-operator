@@ -1,6 +1,6 @@
-# A pod with curl and jq, to ask the history server's REST API from inside the cluster. Replaces
-# upstream's 60-test-logs.yaml Job, so a failed check prints its output in the step rather than in a
-# Job's pod log.
+# A pod with curl and jq, to ask the history server's REST API from inside the cluster. A
+# long-lived pod rather than a Job, so a failed check prints its output in the step rather than in
+# a Job's pod log.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

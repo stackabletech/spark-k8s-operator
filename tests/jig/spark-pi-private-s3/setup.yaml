@@ -1,7 +1,5 @@
-#
 # The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
-# once would otherwise share one object. Upstream's Secret also carries a `timeout: 240`, a kuttl
-# key that means nothing on a Secret, and is left out.
+# once would otherwise share one object.
 apiVersion: v1
 kind: Secret
 metadata:

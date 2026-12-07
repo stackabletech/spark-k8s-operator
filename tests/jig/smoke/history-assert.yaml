@@ -1,10 +1,8 @@
+# The claims a broken operator would get wrong: who owns each object, the ports and their names,
+# the listener class and the disruption budget. The labels are left out, because the selector they
+# feed is already proven by the StatefulSet being ready and the metrics Service selecting it.
 #
-# Upstream's 42-assert pastes the full label set of every object. Kept here are the claims a broken
-# operator would get wrong: who owns each object, the ports and their names, the listener class and
-# the disruption budget. The labels are left out, because the selector they feed is already proven
-# by the StatefulSet being ready and the metrics Service selecting it.
-#
-# The ConfigMap's rendered keys are not compared, as upstream dropped its snapshot asserts.
+# The ConfigMap's rendered keys are not compared.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

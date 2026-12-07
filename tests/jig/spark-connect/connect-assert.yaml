@@ -1,10 +1,7 @@
-#
-# Upstream's 12-assert pastes the full label set of every object. Kept here are who owns each
-# object, the restarter label, the ports, the scrape annotations, the listener class and the role
-# binding. Its `generation: 1` on the StatefulSet is not ported: the restarter rewrites the pod
-# template once a mounted Secret or ConfigMap settles, so the pinned counter passes or fails by
-# timing, and `jig lint` warns about it. The ConfigMaps' rendered keys are not compared, as upstream
-# dropped its snapshot asserts.
+# Who owns each object, the restarter label, the ports, the scrape annotations, the listener class
+# and the role binding. The StatefulSet's `generation` is not pinned: the restarter rewrites the pod
+# template once a mounted Secret or ConfigMap settles, so a pinned counter passes or fails by
+# timing, and `jig lint` warns about it. The ConfigMaps' rendered keys are not compared.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkConnectServer
 metadata:

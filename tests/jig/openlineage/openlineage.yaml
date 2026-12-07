@@ -1,17 +1,15 @@
-# Migrated from spark-k8s-operator tests/templates/kuttl/openlineage.
-#
 # The claim: with `lineage` set on a SparkApplication, the driver sends the receiver the COMPLETE
 # event of the application, under the configured namespace and app name and from the Spark version
 # under test, and the COMPLETE event of a SQL job of that same run naming the file the job read.
 # Over TLS the driver verifies the receiver against the CA of the SecretClass in the connection, and
 # with credentials it sends their token.
 #
-# Upstream greps every body the receiver kept for `openlineage-test-app` and for `COMPLETE`
-# (30-assert.yaml:12-14). Its job passes the same string to `SparkSession.builder.appName`, so it is
-# `spark.app.name` in the `spark_properties` facet of nearly every event, and the grep holds when the
-# operator ignores `lineage.appName`: with `appName: renamed-app` the events were all named
-# `renamed_app` and still held the string 7 times. COMPLETE matches any event of any job. Here the
-# events are matched by namespace, job name, parent run and input dataset.
+# The events are matched by namespace, job name, parent run and input dataset, not by grepping the
+# bodies for the app name and `COMPLETE`. A job that passes the same name to
+# `SparkSession.builder.appName` has it as `spark.app.name` in the `spark_properties` facet of
+# nearly every event, so such a grep holds when the operator ignores `lineage.appName`: with
+# `appName: renamed-app` the events were all named `renamed_app` and still held the string 7 times.
+# `COMPLETE` matches any event of any job.
 #
 # What tells the dimension values apart: the receiver serves only TLS when `openlineage_use_tls` is
 # on, and keeps nothing sent without the token when `openlineage_use_auth` is. The OpenLineage Java
@@ -21,16 +19,9 @@
 #
 # Needs a spark-k8s-operator from release-26.11 on: `lineage` is new in 26.11.
 #
-# Not upstream's:
-# - `lineage.namespace` is the run's namespace, so an event from another run cannot match, and the
-#   setting is seen to arrive.
-# - The job reads a CSV file, so a SQL job's event carries an input dataset. Upstream's job builds
-#   its DataFrame in memory and has no datasets.
-#
-# Left out:
-# - 00-serviceaccount.yaml.j2: a ServiceAccount and Role nothing runs as.
-# - 01-install-vector-aggregator-discovery-configmap.yaml.j2: log aggregation only when Stackable's
-#   CI sets `VECTOR_AGGREGATOR`.
+# `lineage.namespace` is the run's namespace, so an event from another run cannot match, and the
+# setting is seen to arrive. The job reads a CSV file, so a SQL job's event carries an input
+# dataset.
 dimensions:
   - spark_version
   - openlineage_use_tls

@@ -1,11 +1,10 @@
-#
 # The name is 63 characters on purpose: the operator derives the Job, ConfigMap and Service names
 # from it, and a name of the maximum length is where truncation goes wrong.
 #
 # spark-submit uploads the application jar to `s3a://my-bucket`, through the data S3 connection,
 # which is how the driver and executor get it. The event log goes to the history server's bucket.
 #
-# The Vector agent stays off, as upstream does without `VECTOR_AGGREGATOR`.
+# The Vector agent stays off: log shipping is what the `logging` case tests.
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
 metadata:

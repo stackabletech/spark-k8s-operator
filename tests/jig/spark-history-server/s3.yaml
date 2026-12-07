@@ -1,4 +1,3 @@
-# Migrated from 05-s3-connection.yaml.j2.
 apiVersion: s3.stackable.tech/v1alpha1
 kind: S3Connection
 metadata:

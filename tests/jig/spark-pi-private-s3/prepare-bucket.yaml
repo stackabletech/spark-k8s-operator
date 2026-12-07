@@ -1,6 +1,5 @@
-# Creates `my-bucket` with MinIO's default policy, which admits no anonymous request. A pod that
-# does it once and exits, rather than upstream's client pod and `kubectl exec`; the `until` replaces
-# upstream's `sleep 10`.
+# Creates `my-bucket` with MinIO's default policy, which admits no anonymous request, and reads the
+# policy back. A pod that does it once and exits; the `until` waits for MinIO to answer.
 apiVersion: v1
 kind: Pod
 metadata:

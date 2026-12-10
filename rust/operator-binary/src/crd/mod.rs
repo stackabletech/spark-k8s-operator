@@ -580,10 +580,6 @@ impl v1alpha1::SparkApplication {
         };
 
         let mut submit_cmd = vec![
-            format!(
-                "containerdebug --output={VOLUME_MOUNT_PATH_LOG}/containerdebug-state.json --loop &"
-            ),
-            build_truststore_commands,
             "/stackable/spark/bin/spark-submit".to_string(),
             "--verbose".to_string(),
             "--master k8s://https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT_HTTPS}"
@@ -753,7 +749,16 @@ impl v1alpha1::SparkApplication {
 
         submit_cmd.extend(self.spec.args.clone());
 
-        Ok(vec![submit_cmd.join(" ")])
+        Ok(vec![
+            format!(
+                "containerdebug --output={VOLUME_MOUNT_PATH_LOG}/containerdebug-state.json --loop &"
+            ),
+            build_truststore_commands,
+            // xtrace prints expanded credentials, `--verbose` prints the config redacted
+            "set +x".to_string(),
+            "echo 'Running \"spark-submit [...]\", which is not shown as it can contain credentials'".to_string(),
+            submit_cmd.join(" "),
+        ])
     }
 
     pub fn env(

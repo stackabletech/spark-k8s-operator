@@ -253,9 +253,13 @@ fn command_args(logdir: &ResolvedLogDir) -> Vec<String> {
     let mut command = vec![];
 
     if let Some(secret_dir) = logdir.credentials_mount_path() {
+        // xtrace (the x setting) would print the expanded S3 credentials to the container log.
         command.extend(vec![
+            "set +x".to_string(),
+            "echo 'Exporting AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, which is not shown as it leaks the S3 credentials'".to_string(),
             format!("export AWS_ACCESS_KEY_ID=\"$(cat {secret_dir}/{ACCESS_KEY_ID})\""),
             format!("export AWS_SECRET_ACCESS_KEY=\"$(cat {secret_dir}/{SECRET_ACCESS_KEY})\""),
+            "set -x".to_string(),
         ]);
     }
 

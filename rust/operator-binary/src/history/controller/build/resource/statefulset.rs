@@ -275,3 +275,40 @@ fn command_args(logdir: &ResolvedLogDir) -> Vec<String> {
     ]);
     vec![command.join("\n")]
 }
+
+#[cfg(test)]
+mod tests {
+    use stackable_operator::{
+        commons::{secret_class::SecretClassVolume, tls_verification::TlsClientDetails},
+        crd::s3,
+    };
+
+    use super::*;
+    use crate::{crd::logdir::S3LogDir, test_support::assert_not_traced};
+
+    #[test]
+    fn s3_credentials_are_not_traced() {
+        let log_dir = ResolvedLogDir::S3(S3LogDir {
+            bucket: s3::v1alpha1::ResolvedBucket {
+                bucket_name: "my-bucket".to_string(),
+                connection: s3::v1alpha1::ConnectionSpec {
+                    host: "my-s3".to_string().try_into().expect("valid host"),
+                    port: None,
+                    access_style: Default::default(),
+                    credentials: Some(SecretClassVolume {
+                        secret_class: "s3-credentials".to_string(),
+                        scope: None,
+                    }),
+                    tls: TlsClientDetails { tls: None },
+                    region: Default::default(),
+                },
+            },
+            prefix: "prefix".to_string(),
+        });
+
+        let script = command_args(&log_dir).join("\n");
+
+        assert_not_traced(&script, "AWS_ACCESS_KEY_ID=");
+        assert_not_traced(&script, "AWS_SECRET_ACCESS_KEY=");
+    }
+}

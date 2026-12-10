@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The submit Job and the history server no longer print S3 credentials to the container log ([#821]).
+  Backport of [#796].
+
+[#796]: https://github.com/stackabletech/spark-k8s-operator/pull/796
+[#821]: https://github.com/stackabletech/spark-k8s-operator/pull/821
+
 ## [26.7.0] - 2026-07-21
 
 ## [26.7.0-rc1] - 2026-07-16

@@ -28,14 +28,11 @@ pub fn vector_config_file_content() -> String {
     VECTOR_CONFIG.to_owned()
 }
 
-// Caps Vector's graceful shutdown (default 60 s) so that an unreachable aggregator delays the end
-// of the Pod by at most this long.
+// Bounds how long an unreachable aggregator can delay the end of the Pod (Vector default: 60 s).
 const VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: &str = "10";
 
-// Replaces the script of `vector_container` for the native sidecar, see
+// Native-sidecar replacement for the script of `vector_container`:
 // https://github.com/stackabletech/operator-rs/blob/b0b8ca31a79da03b3fa20507b709390d2647efe4/crates/stackable-operator/src/v2/product_logging/framework.rs#L196-L205
-// It stops Vector when the shutdown file appears or when the kubelet sends SIGTERM after the main
-// container has exited.
 const VECTOR_SIDECAR_SCRIPT: &str = "\
 mkdir --parents /stackable/log/_vector-state
 /stackable/bin/vector-with-env-var-interpolation & vector_pid=$!
@@ -45,7 +42,7 @@ trap 'stop_requested=true' TERM
 mkdir -p /stackable/log/_vector
 set +x
 while [ ! -f /stackable/log/_vector/shutdown ] && [ \"$stop_requested\" = false ]; do
-    # Exiting makes the kubelet restart the container, and Vector resumes from its saved state.
+    # Exit so that the kubelet restarts the container and Vector resumes from its saved state.
     if ! kill -0 \"$vector_pid\" 2>/dev/null; then
         echo \"Vector exited unexpectedly\"
         exit 1
@@ -57,13 +54,11 @@ set -x
 echo \"Stopping Vector (SIGTERM received: $stop_requested)\"
 sleep 1
 kill $vector_pid
-# Vector is killed with the container once this script exits, so wait for it to finish sending, also
-# if SIGTERM interrupts `wait`.
+# Vector dies with this script: wait until it has sent everything, also after SIGTERM ends `wait`.
 while kill -0 \"$vector_pid\" 2>/dev/null; do wait \"$vector_pid\" || true; done";
 
-/// Turns the container built by `vector_container` into a native sidecar: an init container with
-/// `restartPolicy: Always`, which the kubelet stops once the main container has exited, also if that
-/// container died before writing the shutdown file, e.g. when it was OOM killed.
+/// Makes the container from `vector_container` a native sidecar, which the kubelet stops after the
+/// main container exited, also if it never wrote the shutdown file (e.g. after an OOM kill).
 pub fn into_native_sidecar(mut vector: Container) -> Container {
     vector.restart_policy = Some("Always".to_owned());
     vector.args = Some(vec![VECTOR_SIDECAR_SCRIPT.to_owned()]);

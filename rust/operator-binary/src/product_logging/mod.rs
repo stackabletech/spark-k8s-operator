@@ -1,6 +1,7 @@
 use std::fmt::Display;
 
 use stackable_operator::{
+    k8s_openapi::api::core::v1::{Container, EnvVar},
     memory::BinaryMultiple,
     product_logging::{
         self,
@@ -25,6 +26,48 @@ const VECTOR_CONFIG: &str = include_str!("vector.yaml");
 /// Returns the Vector agent config (`vector.yaml`) content.
 pub fn vector_config_file_content() -> String {
     VECTOR_CONFIG.to_owned()
+}
+
+// Bounds how long an unreachable aggregator can delay the end of the Pod (Vector default: 60 s).
+const VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: &str = "10";
+
+// Native-sidecar replacement for the script of `vector_container`:
+// https://github.com/stackabletech/operator-rs/blob/b0b8ca31a79da03b3fa20507b709390d2647efe4/crates/stackable-operator/src/v2/product_logging/framework.rs#L196-L205
+const VECTOR_SIDECAR_SCRIPT: &str = "\
+mkdir --parents /stackable/log/_vector-state
+/stackable/bin/vector-with-env-var-interpolation & vector_pid=$!
+# Without a trap, bash as PID 1 ignores SIGTERM.
+stop_requested=false
+trap 'stop_requested=true' TERM
+mkdir -p /stackable/log/_vector
+set +x
+while [ ! -f /stackable/log/_vector/shutdown ] && [ \"$stop_requested\" = false ]; do
+    # Exit so that the kubelet restarts the container and Vector resumes from its saved state.
+    if ! kill -0 \"$vector_pid\" 2>/dev/null; then
+        echo \"Vector exited unexpectedly\"
+        exit 1
+    fi
+    # Bash runs the trap only between commands, but at once during `wait`.
+    inotifywait -qq --event create --timeout 1 /stackable/log/_vector & wait $! || true
+done
+set -x
+echo \"Stopping Vector (SIGTERM received: $stop_requested)\"
+sleep 1
+kill $vector_pid
+# Vector dies with this script: wait until it has sent everything, also after SIGTERM ends `wait`.
+while kill -0 \"$vector_pid\" 2>/dev/null; do wait \"$vector_pid\" || true; done";
+
+/// Makes the container from `vector_container` a native sidecar, which the kubelet stops after the
+/// main container exited, also if it never wrote the shutdown file (e.g. after an OOM kill).
+pub fn into_native_sidecar(mut vector: Container) -> Container {
+    vector.restart_policy = Some("Always".to_owned());
+    vector.args = Some(vec![VECTOR_SIDECAR_SCRIPT.to_owned()]);
+    vector.env.get_or_insert_with(Vec::new).push(EnvVar {
+        name: "VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS".to_owned(),
+        value: Some(VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS.to_owned()),
+        ..EnvVar::default()
+    });
+    vector
 }
 
 /// Renders the `log4j2.properties` content for the given main container, if it uses the operator's

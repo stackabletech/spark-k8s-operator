@@ -40,6 +40,7 @@ use crate::{
         roles::{RoleConfig, SparkApplicationRole, SparkContainer},
         tlscerts,
     },
+    product_logging::into_native_sidecar,
     spark_k8s_controller::{
         build::{SPARK_COMPONENT_NAME, recommended_labels_for_component_resources},
         validate,
@@ -402,7 +403,7 @@ pub(crate) fn pod_template(
             role_group_name: RoleGroupName::from_str("default")
                 .expect("\"default\" is a valid role group name"),
         };
-        pb.add_container(vector_container(
+        let vector = vector_container(
             SparkContainer::Vector.name(),
             spark_image,
             &vector_log_config,
@@ -411,7 +412,8 @@ pub(crate) fn pod_template(
             &VOLUME_MOUNT_NAME_LOG,
             // Overrides the placeholder cluster name set by `vector_container`.
             EnvVarSet::new().with_value(&ENV_VAR_NAME_VECTOR_CLUSTER_NAME, validated.name.as_ref()),
-        ));
+        );
+        pb.add_init_container(into_native_sidecar(vector));
     }
 
     let mut pod_template = pb.build_template();
@@ -686,8 +688,9 @@ mod tests {
         let cluster_names: Vec<Option<String>> = template
             .spec
             .expect("the pod template has a spec")
-            .containers
+            .init_containers
             .into_iter()
+            .flatten()
             .find(|container| container.name == "vector")
             .expect("the vector container exists")
             .env

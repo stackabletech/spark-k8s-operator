@@ -202,7 +202,7 @@ pub fn executor_pod_template(
                 .expect("DEFAULT_SPARK_CONNECT_GROUP_NAME is a valid role group name"),
         };
 
-        template.add_container(vector_container(
+        template.add_init_container(product_logging::into_native_sidecar(vector_container(
             SparkConnectContainer::Vector.name(),
             resolved_product_image,
             vector_log_config,
@@ -210,7 +210,7 @@ pub fn executor_pod_template(
             &VOLUME_MOUNT_NAME_CONFIG,
             &VOLUME_MOUNT_NAME_LOG,
             EnvVarSet::new(),
-        ));
+        )));
     }
 
     let mut result = template.build_template();

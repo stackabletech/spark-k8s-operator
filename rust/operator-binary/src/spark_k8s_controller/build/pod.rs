@@ -40,6 +40,7 @@ use crate::{
         roles::{RoleConfig, SparkApplicationRole, SparkContainer},
         tlscerts,
     },
+    product_logging::into_native_sidecar,
     spark_k8s_controller::{
         build::{SPARK_COMPONENT_NAME, recommended_labels_for_component_resources},
         validate,
@@ -58,38 +59,6 @@ constant!(ENV_VAR_NAME_VECTOR_CLUSTER_NAME: EnvVarName = "CLUSTER_NAME");
 // 40 characters, but a SparkApplication name to 63, so `CLUSTER_NAME` is overridden with the
 // application name via `ENV_VAR_NAME_VECTOR_CLUSTER_NAME`.
 constant!(VECTOR_PLACEHOLDER_CLUSTER_NAME: ClusterName = "spark");
-
-// Caps Vector's graceful shutdown (default 60 s) so that an unreachable aggregator delays the end
-// of the Pod by at most this long.
-constant!(ENV_VAR_NAME_VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: EnvVarName = "VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS");
-const VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: &str = "10";
-
-// Replaces the script of `vector_container` for the native sidecar. It stops Vector when the shutdown
-// file appears or when the kubelet sends SIGTERM after the Spark container has exited.
-const VECTOR_SIDECAR_SCRIPT: &str = "\
-mkdir --parents /stackable/log/_vector-state
-/stackable/bin/vector-with-env-var-interpolation & vector_pid=$!
-# Without a trap, bash as PID 1 ignores SIGTERM.
-stop_requested=false
-trap 'stop_requested=true' TERM
-mkdir -p /stackable/log/_vector
-set +x
-while [ ! -f /stackable/log/_vector/shutdown ] && [ \"$stop_requested\" = false ]; do
-    # Exiting makes the kubelet restart the container, and Vector resumes from its saved state.
-    if ! kill -0 \"$vector_pid\" 2>/dev/null; then
-        echo \"Vector exited unexpectedly\"
-        exit 1
-    fi
-    # Bash runs the trap only between commands, but at once during `wait`.
-    inotifywait -qq --event create --timeout 1 /stackable/log/_vector & wait $! || true
-done
-set -x
-echo \"Stopping Vector (SIGTERM received: $stop_requested)\"
-sleep 1
-kill $vector_pid
-# Vector is killed with the container once this script exits, so wait for it to finish sending, also
-# if SIGTERM interrupts `wait`.
-while kill -0 \"$vector_pid\" 2>/dev/null; do wait \"$vector_pid\" || true; done";
 
 #[derive(Snafu, Debug)]
 pub enum Error {
@@ -429,26 +398,17 @@ pub(crate) fn pod_template(
             role_group_name: RoleGroupName::from_str("default")
                 .expect("\"default\" is a valid role group name"),
         };
-        let mut vector = vector_container(
+        let vector = vector_container(
             SparkContainer::Vector.name(),
             spark_image,
             &vector_log_config,
             &vector_resource_names,
             &VOLUME_MOUNT_NAME_CONFIG,
             &VOLUME_MOUNT_NAME_LOG,
-            EnvVarSet::new()
-                // Overrides the placeholder cluster name set by `vector_container`.
-                .with_value(&ENV_VAR_NAME_VECTOR_CLUSTER_NAME, validated.name.as_ref())
-                .with_value(
-                    &ENV_VAR_NAME_VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS,
-                    VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS,
-                ),
+            // Overrides the placeholder cluster name set by `vector_container`.
+            EnvVarSet::new().with_value(&ENV_VAR_NAME_VECTOR_CLUSTER_NAME, validated.name.as_ref()),
         );
-        // As a native sidecar, Vector no longer keeps the Pod running if the Spark container dies
-        // before its post-hook writes the shutdown file, e.g. when it is OOM killed.
-        vector.restart_policy = Some("Always".to_owned());
-        vector.args = Some(vec![VECTOR_SIDECAR_SCRIPT.to_owned()]);
-        pb.add_init_container(vector);
+        pb.add_init_container(into_native_sidecar(vector));
     }
 
     let mut pod_template = pb.build_template();

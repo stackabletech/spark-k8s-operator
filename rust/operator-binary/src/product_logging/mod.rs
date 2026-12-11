@@ -55,8 +55,7 @@ while [ ! -f /stackable/log/_vector/shutdown ] && [ \"$stop_requested\" = false 
 done
 set -x
 echo \"Stopping Vector (SIGTERM received: $stop_requested)\"
-# Vector reads a file that has been quiet only every 2 s, and stops without another read on SIGTERM.
-sleep 3
+sleep 1
 kill $vector_pid
 # Vector is killed with the container once this script exits, so wait for it to finish sending, also
 # if SIGTERM interrupts `wait`.

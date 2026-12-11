@@ -48,7 +48,8 @@ use crate::{
 };
 
 // `_STACKABLE_POST_HOOK` is evaluated by the entrypoint script (run-spark.sh) in the Spark images
-// after the JVM process has finished; the operator uses it to shut Vector down.
+// after the actual JVM process has finished; the operator uses it to give Vector time to gather
+// the logs and to shut it down afterwards.
 constant!(STACKABLE_POST_HOOK: EnvVarName = "_STACKABLE_POST_HOOK");
 
 // Copy of the private constant
@@ -301,11 +302,15 @@ pub(crate) fn pod_template(
         ),
     );
 
-    // No delay needed: the Vector sidecar waits until Vector has sent what it has read.
     if config.logging.enable_vector_agent {
         env = env.with_value(
             &STACKABLE_POST_HOOK,
-            create_vector_shutdown_file_command(VOLUME_MOUNT_PATH_LOG),
+            [
+                // Wait for Vector to gather the logs.
+                "sleep 10",
+                &create_vector_shutdown_file_command(VOLUME_MOUNT_PATH_LOG),
+            ]
+            .join("; "),
         );
     }
     // The env overrides are merged in last so that they override any operator-set environment

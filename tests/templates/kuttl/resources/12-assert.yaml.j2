@@ -25,10 +25,12 @@ kind: Pod
 metadata:
   name: resources-sparkconf-driver
 spec:
-  containers:
 {% if lookup('env', 'VECTOR_AGGREGATOR') %}
+  initContainers:
     - name: vector
+      restartPolicy: Always
 {% endif %}
+  containers:
     - name: spark
       resources:
         limits:
@@ -43,10 +45,12 @@ kind: Pod
 metadata:
   name: resources-sparkconf-exec-1
 spec:
-  containers:
 {% if lookup('env', 'VECTOR_AGGREGATOR') %}
+  initContainers:
     - name: vector
+      restartPolicy: Always
 {% endif %}
+  containers:
     - name: spark
       resources:
         limits:

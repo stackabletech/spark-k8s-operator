@@ -1,5 +1,5 @@
-# spark-submit names the driver pod, so it is selected by its role and application. The case also
-# runs `stale-shutdown-file`, whose driver pod is kept.
+# spark-submit names the driver pod, so it is selected by its labels. The application label leaves
+# out the `stale-shutdown-file` driver pod, which is kept.
 apiVersion: v1
 kind: Pod
 metadata:

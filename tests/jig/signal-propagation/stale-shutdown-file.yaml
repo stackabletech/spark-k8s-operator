@@ -1,6 +1,4 @@
-# Writes the shutdown file and then keeps the Spark container running for 30 s, so the agent would
-# stop on the stale file while its main container still counts as running. The discovery ConfigMap
-# comes from spark-application.yaml.
+# Writes the shutdown file, then keeps the Spark container running for 90 s.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -32,7 +30,7 @@ spec:
     afterFailed: 10m
   driver:
     envOverrides:
-      _STACKABLE_POST_HOOK: "mkdir -p /stackable/log/_vector && touch /stackable/log/_vector/shutdown && sleep 30"
+      _STACKABLE_POST_HOOK: "mkdir -p /stackable/log/_vector && touch /stackable/log/_vector/shutdown && sleep 90"
     config:
       logging:
         enableVectorAgent: true

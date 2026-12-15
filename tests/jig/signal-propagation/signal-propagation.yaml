@@ -1,32 +1,23 @@
 # The claim: a PySpark application that fails after doing real work ends `Failed`, and its driver
-# pod terminates although a Vector agent runs beside the Spark container. A Vector agent that is
-# still running when its shutdown file appears is not restarted because of it.
+# pod terminates although a Vector agent runs beside the Spark container. The shutdown file the post
+# hook writes does not make the agent restart.
 #
 # The phase is the operator's copy of the driver pod's, which is `Failed` only when the driver's
 # container exits non-zero. Spark images built before stackabletech/docker-images#1595 exit 0
 # whatever the driver did, so with those this case fails on `Succeeded`.
 #
-# The pod reaches a terminal phase only once every container in it has stopped. The agent is a
-# native sidecar (`restartPolicy: Always`), which the kubelet stops with SIGTERM once the Spark
-# container has exited. An agent that ignores SIGTERM is killed only at the end of the termination
-# grace period, which delays the phase by that long.
+# The agent is a native sidecar, which the kubelet stops with SIGTERM once the Spark container has
+# exited. An agent that stopped on the shutdown file instead would exit while the kubelet still
+# counts the Spark container as running, and be restarted. `stale-shutdown-file` keeps the Spark
+# container running for 90 s after writing the file: such an agent is restarted three times, one
+# that waits for SIGTERM is not restarted. One restart is allowed for unrelated causes, e.g. an OOM
+# kill during startup.
 #
-# The entrypoint's post hook still writes the shutdown file. An agent that stops on it exits while
-# the kubelet may still count the Spark container as running, and the kubelet restarts it; the new
-# agent finds the stale file and exits again. In a real pod that window is the time the kubelet
-# takes to notice the Spark container's exit. `stale-shutdown-file` holds the Spark container 30 s
-# after writing the file to open the window wide enough to count restarts: an agent that stops on
-# the file is restarted twice, one that waits for SIGTERM is not restarted. `vector_restarts.sh`
-# allows one restart, so that an agent restarted for an unrelated reason, e.g. an OOM kill during
-# startup, does not fail the case.
-#
-# `cleanup` keeps no finished `failure-propagation` driver pod, so check-driver-deleted sees it go at
-# once, and keeps the `stale-shutdown-file` driver pod for 10 minutes, so its container statuses can
-# be read. `stale-shutdown-file` waits for `run-failing-job`, whose manifests create the
-# `vector-aggregator-discovery` ConfigMap both applications use. **Needs a spark-k8s-operator from release-26.11 on**, whose SparkApplication takes
-# `cleanup` (stackabletech/spark-k8s-operator#808).
-#
-# The Vector agent is on in every run, so its shutdown is exercised every time.
+# `cleanup` deletes the `failure-propagation` driver pod at once and keeps the `stale-shutdown-file`
+# one for 10 minutes, so its container statuses can be read. **Needs a spark-k8s-operator from
+# release-26.11 on**, whose SparkApplication takes `cleanup` (stackabletech/spark-k8s-operator#808).
+# `stale-shutdown-file` uses the `vector-aggregator-discovery` ConfigMap from
+# spark-application.yaml.
 dimensions:
   - spark_version
 

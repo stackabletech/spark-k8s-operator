@@ -1,0 +1,41 @@
+# The claim (review finding F9): a Vector agent that exits while the Spark container still runs is
+# not restarted in a loop because of the shutdown file its previous run left behind.
+#
+# The post hook writes /stackable/log/_vector/shutdown, the agent sees it, stops Vector and exits 0.
+# As a native sidecar (`restartPolicy: Always`) the kubelet restarts it as long as a main container
+# counts as running. Nothing deletes the shutdown file, so each restarted agent stops again after
+# about 1 s, and the kubelet restarts it again with back-off, until the Spark container exits.
+#
+# run-spark.sh exits right after the post hook, so in a real pod this window is the time the
+# kubelet takes to notice the Spark container's exit. Here `envOverrides` replaces the post hook
+# with one that writes the shutdown file and then keeps the Spark container running for 90 s, which
+# opens the window wide enough to count restarts. The case shows what happens inside the window, not
+# how often the window opens on its own. `cleanup` keeps the driver pod past the terminal phase,
+# so its container statuses can be read.
+#
+# On the base Vector is a regular container that the kubelet does not restart under the driver's
+# `restartPolicy: Never`: 0 restarts. With the agent as a native sidecar that stops on the stale
+# file: about 3 restarts in 90 s. One restart is allowed, because an agent that deletes the stale
+# file on start, or ignores it as a native sidecar, is restarted once and then runs until the
+# kubelet stops it.
+dimensions:
+  - spark_version: last
+
+tasks:
+  - id: submit-job
+    timeout: 10m
+    steps:
+      - manifests: spark-application.yaml
+
+  - id: open-window
+    needs: [submit-job]
+    timeout: 10m
+    steps:
+      - check: ./shutdown_file_while_running.sh {{ namespace }}
+
+  - id: run-job
+    needs: [open-window]
+    timeout: 10m
+    steps:
+      - manifests: terminal-phase-assert.yaml
+      - run: ./vector_restarts.sh {{ namespace }} 1

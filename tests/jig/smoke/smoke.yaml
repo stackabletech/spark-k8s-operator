@@ -43,8 +43,9 @@ tasks:
     steps:
       - manifests: history.yaml
       - manifests: history-assert.yaml
-      # Legitimately imperative: reads a file out of a running container and asks whether it parses.
-      - run: >
+      # Polled, not run once: the StatefulSet is ready before containerdebug has written its first
+      # state file, so a single read right after the assert can find the file missing.
+      - check: >
           kubectl exec -n {{ namespace }} --container spark-history spark-history-node-default-0
           -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 

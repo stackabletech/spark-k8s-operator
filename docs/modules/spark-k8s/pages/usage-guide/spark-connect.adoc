@@ -212,13 +212,30 @@ The cluster role is limited to what the driver needs for that:
 |`deletecollection`
 |===
 
-It does not grant access to Secrets or NetworkPolicies, which a Spark Connect server in `client` mode does not use.
+The cluster role does not let the ServiceAccount read Secrets through the Kubernetes API, and it does not grant access to NetworkPolicies.
+A Spark Connect server in `client` mode does not use them.
 
-WARNING: Spark Connect has no authentication yet (see <<_notable_omissions>>).
+[WARNING]
+====
+Spark Connect has no authentication yet (see <<_notable_omissions>>).
 Any client that can reach the server can run code in the server Pod, and with it use the ServiceAccount's token.
-The limited cluster role reduces what such a client can do, but it does not prevent it: the ServiceAccount can still create and delete Pods in the namespace.
-Do not expose the Spark Connect port to clients that you do not trust, and restrict network access to it.
-The operator does not create a NetworkPolicy.
+
+The limited cluster role reduces what such a client can do, but it is *not* a protection boundary for the namespace.
+The ServiceAccount has to be able to create Pods, to start executors, and Kubernetes does not limit which Pods it can create.
+A client can therefore use the token to create a Pod that:
+
+* mounts any Secret in the namespace, as a volume or as environment variables, and reads it, or
+* runs as any ServiceAccount in the namespace, and so gets that ServiceAccount's permissions.
+
+In effect, everything stored in Secrets in the namespace of the Spark Connect server, and every ServiceAccount in it, is reachable by any client that can connect.
+Pod Security admission or an admission policy can restrict what such a Pod may do, but they do not stop it from mounting a Secret.
+
+The server Pod itself also holds the credentials the operator mounts into it, for example for S3 and Kerberos, and a client can read those directly.
+The token also lets a client delete all Pods and ConfigMaps in the namespace.
+
+* Run Spark Connect servers in a dedicated namespace that contains no Secrets or ServiceAccounts you need to protect from the clients of the server. The same goes for the credentials the server itself needs: give it only those.
+* Do not expose the Spark Connect port to clients that you do not trust, and restrict network access to it, for example with a NetworkPolicy. The operator does not create one.
+====
 
 === Additional permissions
 

@@ -39,19 +39,21 @@ mkdir --parents /stackable/log/_vector-state
 # Without a trap, bash as PID 1 ignores SIGTERM.
 stop_requested=false
 trap 'stop_requested=true' TERM
-mkdir -p /stackable/log/_vector
 set +x
-while [ ! -f /stackable/log/_vector/shutdown ] && [ \"$stop_requested\" = false ]; do
+# Stops only on the kubelet's SIGTERM, which comes once the main container has exited. The shutdown
+# file is ignored: a sidecar that exits while the main container still counts as running is
+# restarted.
+while [ \"$stop_requested\" = false ]; do
     # Exit so that the kubelet restarts the container and Vector resumes from its saved state.
     if ! kill -0 \"$vector_pid\" 2>/dev/null; then
         echo \"Vector exited unexpectedly\"
         exit 1
     fi
     # Bash runs the trap only between commands, but at once during `wait`.
-    inotifywait -qq --event create --timeout 1 /stackable/log/_vector & wait $! || true
+    sleep 1 & wait $! || true
 done
 set -x
-echo \"Stopping Vector (SIGTERM received: $stop_requested)\"
+echo \"Stopping Vector\"
 sleep 1
 kill $vector_pid
 # Vector dies with this script: wait until it has sent everything, also after SIGTERM ends `wait`.

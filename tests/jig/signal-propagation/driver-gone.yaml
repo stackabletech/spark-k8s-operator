@@ -1,4 +1,5 @@
-# spark-submit names the driver pod, so it is selected by its role.
+# spark-submit names the driver pod, so it is selected by its role and application. The case also
+# runs `stale-shutdown-file`, whose driver pod is kept.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -6,3 +7,4 @@ metadata:
     jig.stackable.tech/assertion: all
     jig.stackable.tech/count: "0"
     spark-role: driver
+    app.kubernetes.io/instance: failure-propagation

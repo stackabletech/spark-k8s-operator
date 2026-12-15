@@ -1,3 +1,6 @@
+# Writes the shutdown file and then keeps the Spark container running for 30 s, so the agent would
+# stop on the stale file while its main container still counts as running. The discovery ConfigMap
+# comes from spark-application.yaml.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -9,14 +12,6 @@ data:
     spark = SparkSession.builder.appName("succeeding-job").getOrCreate()
     print(f"count = {spark.range(1000).count()}")
     spark.stop()
----
-# The agent ships to an address nothing listens on. It only has to be there.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: vector-aggregator-discovery
-data:
-  ADDRESS: http://vector-aggregator:6000
 ---
 apiVersion: spark.stackable.tech/v1alpha1
 kind: SparkApplication
@@ -37,7 +32,7 @@ spec:
     afterFailed: 10m
   driver:
     envOverrides:
-      _STACKABLE_POST_HOOK: "mkdir -p /stackable/log/_vector && touch /stackable/log/_vector/shutdown && sleep 90"
+      _STACKABLE_POST_HOOK: "mkdir -p /stackable/log/_vector && touch /stackable/log/_vector/shutdown && sleep 30"
     config:
       logging:
         enableVectorAgent: true

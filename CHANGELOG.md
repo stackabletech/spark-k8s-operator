@@ -8,7 +8,13 @@ All notable changes to this project will be documented in this file.
 
 - Add the `config.containerdebug` field to roles and role groups ([#815]).
 
+### Changed
+
+- Spark Connect security: reduce the permissions of the `spark-connect-clusterrole`.
+  Remove access to Secrets or NetworkPolicies ([#823]).
+
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
+[#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
 
 ## [26.11.0] - 2026-11-20
 

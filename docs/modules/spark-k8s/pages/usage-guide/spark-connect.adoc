@@ -188,6 +188,71 @@ Executors that merely read and write data files on (non-kerberized) S3 do not ne
 Unfortunately integration with the Spark History Server is not supported yet.
 The connect server seems to ignore the `spark.eventLog` properties while also prohibiting clients to set them programmatically.
 
+== RBAC and security
+
+The operator creates a ServiceAccount named `<name>-serviceaccount` for every Spark Connect server and binds it, with a RoleBinding named `<name>-rolebinding`, to the cluster role `spark-connect-clusterrole`.
+The server runs the Spark driver in `client` deploy mode and uses this ServiceAccount to manage its executors through the Kubernetes API.
+
+The cluster role is limited to what the driver needs for that:
+
+[cols="2,3"]
+|===
+|Resource |Permissions
+
+|`pods`
+|`create`, `get`, `list`, `watch`, `patch`, `delete`, `deletecollection`
+
+|`configmaps`
+|`create`, `deletecollection`
+
+|`persistentvolumeclaims`
+|`create`, `list`, `deletecollection`
+
+|`services`
+|`deletecollection`
+|===
+
+It does not grant access to Secrets or NetworkPolicies, which a Spark Connect server in `client` mode does not use.
+
+WARNING: Spark Connect has no authentication yet (see <<_notable_omissions>>).
+Any client that can reach the server can run code in the server Pod, and with it use the ServiceAccount's token.
+The limited cluster role reduces what such a client can do, but it does not prevent it: the ServiceAccount can still create and delete Pods in the namespace.
+Do not expose the Spark Connect port to clients that you do not trust, and restrict network access to it.
+The operator does not create a NetworkPolicy.
+
+=== Additional permissions
+
+Some optional Spark features need permissions that the cluster role does not grant, for example the StatefulSet and Deployment pod allocators, or the executor resize, PVC resize and roll plugins.
+If you enable such a feature, for example through `sparkConf`, and the server logs `Forbidden` errors from the Kubernetes API, grant the missing permissions to the server's ServiceAccount.
+Create your own Role and RoleBinding in the namespace of the Spark Connect server for this.
+Do not change `spark-connect-clusterrole`, it is managed by the operator installation and can be overwritten on upgrade.
+
+[source,yaml]
+----
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: my-spark-connect-extra
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["create", "get", "list", "watch", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: my-spark-connect-extra
+subjects:
+  - kind: ServiceAccount
+    name: spark-connect-serviceaccount # <1>
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: my-spark-connect-extra
+----
+<1> `<name>-serviceaccount` of your Spark Connect server.
+The rules above are only an example, grant the permissions your configuration needs.
+
 == Notable Omissions
 
 The following features are not supported by the Stackable Spark operator yet

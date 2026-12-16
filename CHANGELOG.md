@@ -8,7 +8,14 @@ All notable changes to this project will be documented in this file.
 
 - Add the `config.containerdebug` field to roles and role groups ([#815]).
 
+### Changed
+
+- BREAKING: Vector runs as a native sidecar in Spark driver, executor and Spark Connect executor
+  Pods. `podOverrides` on `driver` or `executor` that change the `vector` container must list it
+  under `initContainers` ([#822]).
+
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
+[#822]: https://github.com/stackabletech/spark-k8s-operator/pull/822
 
 ## [26.11.0] - 2026-11-20
 

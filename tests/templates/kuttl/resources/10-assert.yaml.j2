@@ -25,10 +25,12 @@ kind: Pod
 metadata:
   name: resources-crd-driver
 spec:
-  containers:
 {% if lookup('env', 'VECTOR_AGGREGATOR') %}
+  initContainers:
     - name: vector
+      restartPolicy: Always
 {% endif %}
+  containers:
     - name: spark
       resources:
       # these resources are set via Spark submit properties like "spark.driver.cores"
@@ -44,10 +46,12 @@ kind: Pod
 metadata:
   name: resources-crd-exec-1
 spec:
-  containers:
 {% if lookup('env', 'VECTOR_AGGREGATOR') %}
+  initContainers:
     - name: vector
+      restartPolicy: Always
 {% endif %}
+  containers:
     - name: spark
       resources:
       # these resources are set via Spark submit properties like "spark.executor.cores"

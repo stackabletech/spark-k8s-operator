@@ -1,0 +1,25 @@
+# A query succeeding is not enough to show the ClusterRole suffices, because Spark carries on after
+# some refused requests, such as listing PVCs to reuse. So the server's log must have no refusal.
+#
+# fabric8 logs a refused request with the API server's message, `<resource> is forbidden: User ...`,
+# and a refused watch as `Received 403 on websocket ... Message: Forbidden.`, without it. The
+# executor allocator catches a refused PVC list and logs only its own line.
+#
+# Only the current container's log is read, so a restart fails the check: what the earlier one wrote
+# is out of reach. "Registered executor" shows the driver got as far as its executor.
+---
+apiVersion: kuttl.dev/v1beta1
+kind: TestAssert
+timeout: 60
+commands:
+  - script: |
+      set -eu
+      POD=spark-connect-server-0
+      RESTARTS=$(kubectl get pod "$POD" -n "$NAMESPACE" -o jsonpath='{.status.containerStatuses[?(@.name=="spark")].restartCount}')
+      test "$RESTARTS" = 0
+      LOG=$(kubectl logs "$POD" -c spark -n "$NAMESPACE")
+      printf '%s\n' "$LOG" | grep -q "Registered executor"
+      if printf '%s\n' "$LOG" | grep -E 'is forbidden: User "system:serviceaccount:|Received 403 on websocket|Cannot list PVC resources'; then
+        echo "the API server refused a request of the Spark Connect server"
+        exit 1
+      fi

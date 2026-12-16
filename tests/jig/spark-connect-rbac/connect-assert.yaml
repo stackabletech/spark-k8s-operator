@@ -1,0 +1,24 @@
+# The server is up, and its ServiceAccount is bound to the chart's ClusterRole: the one whose rules
+# this case tests.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spark-connect-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: spark-connect-clusterrole
+subjects[name=spark-connect-serviceaccount]:
+  kind: ServiceAccount

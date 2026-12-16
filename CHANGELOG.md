@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [26.7.1] - 2026-12-16
+
 ### Fixed
 
 - The submit Job and the history server no longer print S3 credentials to the container log ([#821]).

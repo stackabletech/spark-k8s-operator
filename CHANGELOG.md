@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - Spark Connect security: reduce the permissions of the `spark-connect-clusterrole`.
-  Remove access to Secrets or NetworkPolicies ([#823]).
+  Remove access to Secrets and NetworkPolicies, which a Spark Connect server (client mode) does not use ([#823]).
 
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
 [#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823

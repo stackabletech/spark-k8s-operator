@@ -2,6 +2,10 @@
 # `spark-connect-clusterrole` starts its executor and runs a client query on every supported Spark
 # version, and the API server refuses none of the server's requests while it does.
 #
+# The stop path is not covered. Its verbs (`deletecollection` on pods, configmaps, PVCs and
+# services) come from `KubernetesClusterSchedulerBackend.stop`. Spark logs a refusal there and
+# carries on, and the driver Pod's ownerReferences clean up after it either way.
+#
 # It runs on `spark_version`, 4.2 included, which `spark-connect` cannot: that case loads the Iceberg
 # runtime, which has no release for Spark 4.2. This one has no connectors and no Iceberg.
 #

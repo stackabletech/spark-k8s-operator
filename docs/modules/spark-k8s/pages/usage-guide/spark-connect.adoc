@@ -231,7 +231,7 @@ In effect, everything stored in Secrets in the namespace of the Spark Connect se
 Pod Security admission or an admission policy can restrict what such a Pod may do, but they do not stop it from mounting a Secret.
 
 The server Pod itself also holds the credentials the operator mounts into it, for example for S3 and Kerberos, and a client can read those directly.
-The token also lets a client delete all Pods and ConfigMaps in the namespace.
+The token also lets a client delete all Pods, ConfigMaps, PersistentVolumeClaims and Services in the namespace.
 
 * Run Spark Connect servers in a dedicated namespace that contains no Secrets or ServiceAccounts you need to protect from the clients of the server. The same goes for the credentials the server itself needs: give it only those.
 * Do not expose the Spark Connect port to clients that you do not trust, and restrict network access to it, for example with a NetworkPolicy. The operator does not create one.

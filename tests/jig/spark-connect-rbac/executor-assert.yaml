@@ -1,0 +1,17 @@
+# The driver created its one executor pod, with the server's ServiceAccount, and it is ready. Held
+# for 10 seconds by the task: a client connecting while executors still come and go fails for
+# reasons this case does not test.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    app.kubernetes.io/instance: spark-connect
+    spark-role: executor
+spec:
+  serviceAccountName: spark-connect-serviceaccount
+status:
+  phase: Running
+  conditions[type=Ready]:
+    status: "True"

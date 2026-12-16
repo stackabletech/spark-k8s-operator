@@ -34,6 +34,7 @@ dimensions:
   # The Spark versions `spark-connect` and `spark-connect-kerberos` run on. A separate dimension
   # rather than `spark_version`, because a case can only narrow a dimension to `last`, and the
   # Connect server loads the Iceberg runtime, which has no release for Spark 4.2 yet.
+  # `spark-connect-rbac` loads no Iceberg, so it runs Connect on `spark_version`.
   spark_connect_version:
     type: image
     values: ["4.1.2", "4.1.3"]

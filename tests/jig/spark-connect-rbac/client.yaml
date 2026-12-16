@@ -1,0 +1,67 @@
+# The client runs an aggregation with a shuffle, so tasks run on the executor and their results come
+# back through Spark Connect, and asserts the result. It exits non-zero on any failure, so the Job
+# succeeding is the claim. A failing client restarts until the task's deadline.
+#
+# The client image's Spark version has to match the server's, so it takes the dimension's version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-client
+data:
+  query.py: |-
+    import sys
+
+    import pyspark.sql.functions as fn
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("rbac").remote(sys.argv[1]).getOrCreate()
+
+    rows = (
+        spark.range(0, 100000, numPartitions=4)
+        .groupBy((fn.col("id") % 10).alias("bucket"))
+        .count()
+        .collect()
+    )
+    counts = sorted(row["count"] for row in rows)
+    print(f"counts per bucket: {counts}")
+    assert counts == [10000] * 10, f"expected 10 buckets of 10000 rows, got {counts}"
+
+    spark.stop()
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-connect-client
+spec:
+  template:
+    spec:
+      restartPolicy: OnFailure
+      activeDeadlineSeconds: 600
+      containers:
+        - name: client
+          image: oci.stackable.tech/stackable/spark-connect-client:{{ dimensions.spark_version.version }}-stackable0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/python", "/app/query.py", "sc://spark-connect-server"]
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: client
+              mountPath: /app
+      volumes:
+        - name: client
+          configMap:
+            name: spark-connect-client
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-connect-client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

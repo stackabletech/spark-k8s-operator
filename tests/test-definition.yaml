@@ -170,6 +170,10 @@ tests:
       - kerberos-realm
       - openshift
       - s3-use-tls
+  - name: spark-connect-rbac
+    dimensions:
+      - spark
+      - openshift
   - name: openlineage
     dimensions:
       - spark

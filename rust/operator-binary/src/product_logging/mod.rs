@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+use indoc::formatdoc;
 use stackable_operator::{
     k8s_openapi::api::core::v1::{Container, EnvVar},
     memory::BinaryMultiple,
@@ -7,6 +8,7 @@ use stackable_operator::{
         self,
         spec::{ContainerLogConfig, ContainerLogConfigChoice, Logging},
     },
+    utils::COMMON_BASH_TRAP_FUNCTIONS,
 };
 
 use crate::crd::constants::{MAX_SPARK_LOG_FILES_SIZE, VOLUME_MOUNT_PATH_LOG};
@@ -31,39 +33,20 @@ pub fn vector_config_file_content() -> String {
 // Bounds how long an unreachable aggregator can delay the end of the Pod (Vector default: 60 s).
 const VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: &str = "10";
 
-// Native-sidecar replacement for the script of `vector_container`:
-// https://github.com/stackabletech/operator-rs/blob/b0b8ca31a79da03b3fa20507b709390d2647efe4/crates/stackable-operator/src/v2/product_logging/framework.rs#L196-L205
-const VECTOR_SIDECAR_SCRIPT: &str = "\
-mkdir --parents /stackable/log/_vector-state
-/stackable/bin/vector-with-env-var-interpolation & vector_pid=$!
-# Without a trap, bash as PID 1 ignores SIGTERM.
-stop_requested=false
-trap 'stop_requested=true' TERM
-set +x
-# Stops only on the kubelet's SIGTERM, which comes once the main container has exited. The shutdown
-# file is ignored: a sidecar that exits while the main container still counts as running is
-# restarted.
-while [ \"$stop_requested\" = false ]; do
-    # Exit so that the kubelet restarts the container and Vector resumes from its saved state.
-    if ! kill -0 \"$vector_pid\" 2>/dev/null; then
-        echo \"Vector exited unexpectedly\"
-        exit 1
-    fi
-    # Bash runs the trap only between commands, but at once during `wait`.
-    sleep 1 & wait $! || true
-done
-set -x
-echo \"Stopping Vector\"
-sleep 1
-kill $vector_pid
-# Vector dies with this script: wait until it has sent everything, also after SIGTERM ends `wait`.
-while kill -0 \"$vector_pid\" 2>/dev/null; do wait \"$vector_pid\" || true; done";
-
 /// Makes the container from `vector_container` a native sidecar, which the kubelet stops after the
 /// main container exited, also if it never wrote the shutdown file (e.g. after an OOM kill).
 pub fn into_native_sidecar(mut vector: Container) -> Container {
     vector.restart_policy = Some("Always".to_owned());
-    vector.args = Some(vec![VECTOR_SIDECAR_SCRIPT.to_owned()]);
+    // Stops only on the kubelet's SIGTERM, which `wait_for_termination` forwards to Vector. The
+    // shutdown file is ignored, because a native sidecar that exits while the main container runs
+    // is restarted. If Vector dies, the script exits and the kubelet restarts it.
+    vector.args = Some(vec![formatdoc! {"
+        {COMMON_BASH_TRAP_FUNCTIONS}
+        mkdir --parents \"$DATA_DIR\"
+        prepare_signal_handlers
+        /stackable/bin/vector-with-env-var-interpolation &
+        wait_for_termination $!"
+    }]);
     vector.env.get_or_insert_with(Vec::new).push(EnvVar {
         name: "VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS".to_owned(),
         value: Some(VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS.to_owned()),

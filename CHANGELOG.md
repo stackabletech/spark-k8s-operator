@@ -16,6 +16,15 @@ All notable changes to this project will be documented in this file.
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
 [#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
 
+## [26.7.1] - 2026-12-16
+
+### Fixed
+
+- The submit Job and the history server no longer print S3 credentials to the container log ([#821]).
+  Backport of [#796].
+
+[#821]: https://github.com/stackabletech/spark-k8s-operator/pull/821
+
 ## [26.11.0] - 2026-11-20
 
 ## [26.11.0-rc1] - 2026-11-19

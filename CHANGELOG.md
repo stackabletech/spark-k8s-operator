@@ -12,8 +12,23 @@ All notable changes to this project will be documented in this file.
 
 - Spark Connect security: reduce the permissions of the `spark-connect-clusterrole`.
   Remove access to Secrets and NetworkPolicies, which a Spark Connect server (client mode) does not use ([#823]).
+- Bump `stackable-operator` to 0.124.0 ([#818]).
+- All containers the operator creates now set `allowPrivilegeEscalation: false` and drop all
+  capabilities, so product Pods meet the `restricted` Pod Security Standard ([#818]).
+
+### Fixed
+
+- Fresh `SparkConnectServer`s created with `clusterOperation.reconciliationPaused` set to `true` no
+  longer put the operator into an endless reconciliation loop ([#818]).
+- A `SparkApplication`, `SparkHistoryServer` or `SparkConnectServer` with a non-ASCII
+  `spec.image.productVersion` or custom image tag no longer crashes the operator. Resolving the
+  product image panicked when it truncated the version label at a byte inside a multi-byte
+  character, which put the operator into `CrashLoopBackOff` and stopped the reconciliation of all
+  Spark objects until the object was deleted. The object is now rejected with a reconciliation
+  error ([#818]).
 
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
+[#818]: https://github.com/stackabletech/spark-k8s-operator/pull/818
 [#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
 
 ## [26.7.1] - 2026-12-16

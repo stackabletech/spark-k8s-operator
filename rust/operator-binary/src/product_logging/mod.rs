@@ -1,14 +1,22 @@
-use std::fmt::Display;
+use std::{fmt::Display, str::FromStr};
 
 use indoc::formatdoc;
 use stackable_operator::{
-    k8s_openapi::api::core::v1::{Container, EnvVar},
+    commons::product_image_selection::ResolvedProductImage,
+    constant,
+    k8s_openapi::api::core::v1::Container,
     memory::BinaryMultiple,
     product_logging::{
         self,
         spec::{ContainerLogConfig, ContainerLogConfigChoice, Logging},
     },
     utils::COMMON_BASH_TRAP_FUNCTIONS,
+    v2::{
+        builder::pod::container::{EnvVarName, EnvVarSet},
+        product_logging::framework::{VectorContainerLogConfig, vector_container},
+        role_group_utils::ResourceNames,
+        types::kubernetes::{ContainerName, VolumeName},
+    },
 };
 
 use crate::crd::constants::{MAX_SPARK_LOG_FILES_SIZE, VOLUME_MOUNT_PATH_LOG};
@@ -30,29 +38,56 @@ pub fn vector_config_file_content() -> String {
     VECTOR_CONFIG.to_owned()
 }
 
-// Bounds how long an unreachable aggregator can delay the end of the Pod (Vector default: 60 s).
-const VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: &str = "10";
+/// Builds the Vector log-collection container as a native sidecar, i.e. an init container with
+/// `restartPolicy: Always`, which must be added with [`PodBuilder::add_init_container`].
+///
+/// Unlike [`vector_container`], Vector ignores the shutdown file. The kubelet sends SIGTERM to
+/// native sidecars after all regular containers have exited. The SIGTERM is forwarded to Vector,
+/// which then sends the remaining logs. If Vector crashes, the container exits and the kubelet
+/// restarts it.
+///
+/// TODO: Document why we set a VECTOR_GRACEFUL_SHUTDOWN_LIMIT of 10s.
+///
+/// FIXME: All of this belongs into [`vector_container`], but we were forced to take a shortcut...
+/// See https://github.com/stackabletech/issues/issues/860 for details.
+/// Replace with `stackable_operator::v2::product_logging::framework::vector_native_sidecar` once
+/// released (stackabletech/operator-rs#1317).
+///
+/// [`PodBuilder::add_init_container`]: stackable_operator::builder::pod::PodBuilder::add_init_container
+pub fn build_native_logging_container(
+    container_name: &ContainerName,
+    image: &ResolvedProductImage,
+    vector_log_config: &VectorContainerLogConfig,
+    resource_names: &ResourceNames,
+    log_config_volume_name: &VolumeName,
+    log_volume_name: &VolumeName,
+    extra_env_vars: EnvVarSet,
+) -> Container {
+    // Bounds how long an unreachable aggregator can delay the end of the Pod (Vector default: 60s).
+    constant!(ENV_VAR_VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS: EnvVarName = "VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS");
 
-/// Makes the container from `vector_container` a native sidecar, which the kubelet stops after the
-/// main container exited, also if it never wrote the shutdown file (e.g. after an OOM kill).
-pub fn into_native_sidecar(mut vector: Container) -> Container {
-    vector.restart_policy = Some("Always".to_owned());
-    // Stops only on the kubelet's SIGTERM, which `wait_for_termination` forwards to Vector. The
-    // shutdown file is ignored, because a native sidecar that exits while the main container runs
-    // is restarted. If Vector dies, the script exits and the kubelet restarts it.
-    vector.args = Some(vec![formatdoc! {"
+    let mut vector_container = vector_container(
+        container_name,
+        image,
+        vector_log_config,
+        resource_names,
+        log_config_volume_name,
+        log_volume_name,
+        extra_env_vars.with_value(&ENV_VAR_VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS, "10"),
+    );
+
+    vector_container.restart_policy = Some("Always".to_owned());
+
+    // `DATA_DIR` is set by `vector_container`.
+    vector_container.args = Some(vec![formatdoc! {"
         {COMMON_BASH_TRAP_FUNCTIONS}
         mkdir --parents \"$DATA_DIR\"
         prepare_signal_handlers
         /stackable/bin/vector-with-env-var-interpolation &
         wait_for_termination $!"
     }]);
-    vector.env.get_or_insert_with(Vec::new).push(EnvVar {
-        name: "VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS".to_owned(),
-        value: Some(VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS.to_owned()),
-        ..EnvVar::default()
-    });
-    vector
+
+    vector_container
 }
 
 /// Renders the `log4j2.properties` content for the given main container, if it uses the operator's

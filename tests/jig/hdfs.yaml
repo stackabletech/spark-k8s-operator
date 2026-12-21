@@ -1,0 +1,34 @@
+# The HDFS for every case that needs one. Its discovery ConfigMap `test-hdfs` holds the
+# core-site.xml and hdfs-site.xml that Spark and HBase mount to reach it.
+apiVersion: hdfs.stackable.tech/v1alpha1
+kind: HdfsCluster
+metadata:
+  name: test-hdfs
+spec:
+  image:
+    productVersion: "{{ consts.hadoop_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    zookeeperConfigMapName: test-znode
+{%- for role in [["nameNodes", 2], ["dataNodes", 1], ["journalNodes", 1]] %}
+  {{ role[0] }}:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: {{ role[1] }}
+{%- endfor %}
+{%- for statefulset in [["test-hdfs-namenode-default", 2], ["test-hdfs-journalnode-default", 1], ["test-hdfs-datanode-default", 1]] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ statefulset[0] }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: {{ statefulset[1] }}
+  replicas: {{ statefulset[1] }}
+{%- endfor %}

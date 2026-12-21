@@ -1,0 +1,37 @@
+# The application has finished, and the driver pod stays for `cleanup.afterSucceeded`, still owned
+# by the application.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    spark-role: driver
+    app.kubernetes.io/instance: spark-examples
+  ownerReferences:
+    - kind: SparkApplication
+      name: spark-examples
+status:
+  phase: Succeeded
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-examples
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  effectiveCleanup:
+    $jig/exact: true
+    afterSucceeded: 1m
+    afterFailed: 1h
+---
+# The spark-submit Job is kept for ten minutes, independent of the driver's retention.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-examples
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  ttlSecondsAfterFinished: 600

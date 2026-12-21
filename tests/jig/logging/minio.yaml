@@ -1,0 +1,71 @@
+# The S3 store the history server reads its event logs from.
+#
+# The SecretClass is cluster-scoped, so its name carries the namespace: two combinations running at
+# once would otherwise share one object.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: history-credentials
+  labels:
+    secrets.stackable.tech/class: logging-history-credentials-{{ namespace }}
+stringData:
+  accessKey: eventLogAccessKey
+  secretKey: eventLogSecretKey
+  # Read by the Bitnami chart for MinIO's root credentials, by name: `auth.existingSecret`.
+  root-user: eventLogAccessKey
+  root-password: eventLogSecretKey
+---
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: logging-history-credentials-{{ namespace }}
+spec:
+  backend:
+    k8sSearch:
+      searchNamespace:
+        pod: {}
+---
+apiVersion: s3.stackable.tech/v1alpha1
+kind: S3Connection
+metadata:
+  name: spark-history-s3-connection
+spec:
+  host: eventlog-minio
+  port: 9000
+  accessStyle: Path
+  credentials:
+    secretClass: logging-history-credentials-{{ namespace }}
+---
+apiVersion: s3.stackable.tech/v1alpha1
+kind: S3Bucket
+metadata:
+  name: spark-history-s3-bucket
+spec:
+  bucketName: spark-logs
+  connection:
+    reference: spark-history-s3-connection
+---
+# A MinIO client for `prepare-bucket`. The server image has none.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: eventlog-minio-client
+  labels:
+    app: eventlog-minio-client
+spec:
+  restartPolicy: Never
+  containers:
+    - name: minio-client
+      image: docker.io/bitnamilegacy/minio-client:2023.3.20-debian-11-r1
+      command: ["bash", "-c", "sleep infinity"]
+      env:
+        - name: MINIO_SERVER_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: history-credentials
+              key: root-user
+        - name: MINIO_SERVER_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: history-credentials
+              key: root-password

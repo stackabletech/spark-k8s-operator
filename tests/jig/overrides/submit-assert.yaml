@@ -1,0 +1,37 @@
+# The spark-submit pod as it ran. Its JVM is gone by now and nothing in it reported what it saw, so
+# the pod spec the kubelet started it from is the closest there is.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    batch.kubernetes.io/job-name: overrides
+spec:
+  serviceAccountName: override-sa
+  containers[name=spark-submit]:
+    env:
+      - name: TEST_SPARK_VAR_0
+        value: REPLACED
+      - name: TEST_SPARK_VAR_1
+        value: DONOTREPLACE
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+      limits:
+        cpu: 1500m
+        memory: 1Gi
+---
+# The submit JVM's security properties are visible nowhere else. config-overrides shows its
+# spark-env.sh through the launch command it prints.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: overrides-submit-job
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  security.properties:
+    $jig/lines:
+      - test.job.securityProperties=test

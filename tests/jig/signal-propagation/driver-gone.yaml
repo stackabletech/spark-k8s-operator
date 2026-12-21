@@ -1,0 +1,8 @@
+# spark-submit names the driver pod, so it is selected by its role.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "0"
+    spark-role: driver

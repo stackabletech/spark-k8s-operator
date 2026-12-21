@@ -1,0 +1,50 @@
+# The claim: a SparkConnectServer whose ServiceAccount is bound to nothing but the chart's
+# `spark-connect-clusterrole` starts its executor and runs a client query on every supported Spark
+# version, and the API server refuses none of the server's requests while it does.
+#
+# The stop path is not covered. Its verbs (`deletecollection` on pods, configmaps, PVCs and
+# services) come from `KubernetesClusterSchedulerBackend.stop`. Spark logs a refusal there and
+# carries on, and the driver Pod's ownerReferences clean up after it either way.
+#
+# It runs on `spark_version`, 4.2 included, which `spark-connect` cannot: that case loads the Iceberg
+# runtime, which has no release for Spark 4.2. This one has no connectors and no Iceberg.
+#
+# The ClusterRole grants only what a driver in client mode uses. It has no NetworkPolicies: Spark 4.2
+# adds one for the executors only in the cluster-mode submission step (`NetworkPolicyFeatureStep`,
+# a step of `KubernetesDriverBuilder`). A query succeeding is not enough to show the ClusterRole
+# suffices, because Spark carries on after some refused requests, such as listing PVCs to reuse.
+# So `check-no-refusal` reads the server's log for any refusal.
+dimensions:
+  - spark_version
+
+tasks:
+
+  - id: install-spark-connect
+    timeout: 15m
+    steps:
+      - manifests: connect.yaml
+      - manifests: connect-assert.yaml
+      - manifests: executor-assert.yaml
+        remains: 10s
+
+  - id: run-client
+    needs: [install-spark-connect]
+    timeout: 10m
+    steps:
+      - manifests: client.yaml
+
+  # After the query, so the driver has started, allocated its executor and run tasks on it. fabric8
+  # logs a refused request with the API server's message, `<resource> is forbidden: User ...`, and a
+  # refused watch as `Received 403 on websocket ... Message: Forbidden.`, without it. The executor
+  # allocator catches a refused PVC list and logs only its own line.
+  - id: check-no-refusal
+    needs: [run-client]
+    timeout: 1m
+    steps:
+      - run:
+          log: statefulset/spark-connect-server
+          container: spark
+          lacks:
+            - 'is forbidden: User "system:serviceaccount:'
+            - Received 403 on websocket
+            - Cannot list PVC resources

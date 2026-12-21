@@ -1,0 +1,74 @@
+# Spark names executor pods `<server>-<hash>-exec-N`, so they are selected by label. Exactly one,
+# because the server sets `spark.executor.instances` to 1. Held for 10 seconds by the task: a client
+# connecting while executors still come and go fails for reasons this case does not test.
+#
+# Each container, volume and mount is selected by name, so what Kubernetes and Spark inject does
+# not matter. Checked are the claims the operator's pod template makes: the service account, the
+# fsGroup the truststore needs, the executor's resources from `spark.executor.*` (1024M plus the 1m
+# overhead), the mounts for config, logs, log config, the S3 credentials and, with TLS, the
+# truststore and the CA, and the TLS init container that builds the truststore.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "1"
+    app.kubernetes.io/instance: spark-connect
+    spark-role: executor
+spec:
+  serviceAccountName: spark-connect-serviceaccount
+  securityContext:
+    fsGroup: 1000
+  containers[name=spark]:
+    resources:
+      limits:
+        cpu: "1"
+        memory: 1025Mi
+      requests:
+        cpu: "1"
+        memory: 1025Mi
+    volumeMounts[name=config]:
+      mountPath: /stackable/spark/conf
+    volumeMounts[name=log]:
+      mountPath: /stackable/log
+    volumeMounts[name=log-config]:
+      mountPath: /stackable/log_config
+    volumeMounts[name=s3-creds-{{ namespace }}-s3-credentials]:
+      mountPath: /stackable/secrets/s3-creds-{{ namespace }}
+    volumeMounts[name=stackable-truststore]:
+      mountPath: /stackable/truststore
+{%- if dimensions.s3_use_tls %}
+    volumeMounts[name=s3-ca-{{ namespace }}-ca-cert]:
+      mountPath: /stackable/secrets/s3-ca-{{ namespace }}
+  initContainers[name=tls-truststore-init]:
+    volumeMounts[name=s3-ca-{{ namespace }}-ca-cert]:
+      mountPath: /stackable/secrets/s3-ca-{{ namespace }}
+    volumeMounts[name=stackable-truststore]:
+      mountPath: /stackable/truststore
+  volumes[name=s3-ca-{{ namespace }}-ca-cert]:
+    ephemeral:
+      volumeClaimTemplate:
+        metadata:
+          annotations:
+            secrets.stackable.tech/class: s3-ca-{{ namespace }}
+            secrets.stackable.tech/provision-parts: public
+{%- else %}
+  initContainers: {$jig/absent: true}
+{%- endif %}
+  volumes[name=config]:
+    configMap:
+      name: spark-connect-executor
+  volumes[name=log-config]:
+    configMap:
+      name: spark-connect-log-config
+  volumes[name=s3-creds-{{ namespace }}-s3-credentials]:
+    ephemeral:
+      volumeClaimTemplate:
+        metadata:
+          annotations:
+            secrets.stackable.tech/class: s3-creds-{{ namespace }}
+            secrets.stackable.tech/provision-parts: public-private
+status:
+  phase: Running
+  conditions[type=Ready]:
+    status: "True"

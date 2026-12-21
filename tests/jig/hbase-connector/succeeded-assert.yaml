@@ -1,0 +1,8 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: test-spark-hbase-connector
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded

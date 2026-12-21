@@ -1,0 +1,34 @@
+# The claim: a PySpark application that fails after doing real work ends `Failed`, and its driver
+# pod terminates although a Vector agent runs beside the Spark container.
+#
+# The phase is the operator's copy of the driver pod's, which is `Failed` only when the driver's
+# container exits non-zero. Spark images built before stackabletech/docker-images#1595 exit 0
+# whatever the driver did, so with those this case fails on `Succeeded`.
+#
+# The pod reaches a terminal phase only once every container in it has stopped. The entrypoint's
+# post hook tells the Vector agent to shut down after the Spark process exits; without it the agent
+# runs on, the phase never leaves `Running`, and `run-failing-job` fails at its deadline.
+#
+# `cleanup` keeps no finished driver pod, so check-driver-deleted sees it go at once. **Needs a
+# spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
+# (stackabletech/spark-k8s-operator#808).
+#
+# The Vector agent is on in every run, so the post hook is exercised every time.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: run-failing-job
+    timeout: 15m
+    steps:
+      - manifests: spark-application.yaml
+      # A terminal phase cannot change, so `Failed` gets 30s rather than the task's 15m.
+      - manifests: failed-assert.yaml
+        timeout: 30s
+
+  - id: check-driver-deleted
+    needs: [run-failing-job]
+    timeout: 1m
+    steps:
+      # The operator deletes it in the reconcile that sets the terminal phase.
+      - manifests: driver-gone.yaml

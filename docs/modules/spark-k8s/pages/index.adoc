@@ -68,6 +68,9 @@ During the operator installation, a cluster role named `spark-k8s-clusterrole` i
 
 When a new Spark application is submitted, the operator creates a new service account with the same name as the application and binds this account to the cluster role `spark-k8s-clusterrole` .
 
+Spark Connect servers use their own ServiceAccount and a separate, more restricted cluster role, `spark-connect-clusterrole`.
+See xref:usage-guide/spark-connect.adoc#_rbac_and_security[RBAC and security] for details.
+
 == Integrations
 
 You can read and write data from xref:usage-guide/s3.adoc[s3 buckets], load xref:usage-guide/job-dependencies[custom job dependencies].

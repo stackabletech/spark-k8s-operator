@@ -1,0 +1,35 @@
+# The marker exists only if every assertion in check-config-overrides.py held.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: check-result
+spec:
+  restartPolicy: Never
+  containers:
+    - name: check-result
+      image: {{ consts.testing_tools_image }}
+      command: ["test", "-f", "/result/passed"]
+      resources:
+        requests:
+          cpu: 100m
+          memory: 64Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      volumeMounts:
+        - name: result
+          mountPath: /result
+          readOnly: true
+  volumes:
+    - name: result
+      persistentVolumeClaim:
+        claimName: config-overrides-result
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: check-result
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

@@ -4,8 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Add the `config.containerdebug` field to roles and role groups ([#815]).
+
 ### Changed
 
+- Spark Connect security: reduce the permissions of the `spark-connect-clusterrole`.
+  Remove access to Secrets and NetworkPolicies, which a Spark Connect server (client mode) does not use ([#823]).
 - Bump `stackable-operator` to 0.124.0 ([#818]).
 - All containers the operator creates now set `allowPrivilegeEscalation: false` and drop all
   capabilities, so product Pods meet the `restricted` Pod Security Standard ([#818]).
@@ -21,7 +27,18 @@ All notable changes to this project will be documented in this file.
   Spark objects until the object was deleted. The object is now rejected with a reconciliation
   error ([#818]).
 
+[#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
 [#818]: https://github.com/stackabletech/spark-k8s-operator/pull/818
+[#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
+
+## [26.7.1] - 2026-12-16
+
+### Fixed
+
+- The submit Job and the history server no longer print S3 credentials to the container log ([#821]).
+  Backport of [#796].
+
+[#821]: https://github.com/stackabletech/spark-k8s-operator/pull/821
 
 ## [26.11.0] - 2026-11-20
 

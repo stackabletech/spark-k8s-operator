@@ -1,0 +1,36 @@
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-automatic-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-custom-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-automatic-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: pyspark-custom-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded

@@ -1,0 +1,107 @@
+# Outlives the driver pod, so the marker the job writes can be read after the application ends.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: config-overrides-result
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: check-config-overrides
+data:
+  check-config-overrides.py:
+    $jig/fromFile: check-config-overrides.py
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: config-overrides-log-config
+data:
+  log4j2.properties: |-
+    appenders = CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+
+    rootLogger.level = INFO
+    rootLogger.appenderRefs = CONSOLE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-config-overrides
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/check-config-overrides.py"
+  job:
+    configOverrides:
+      spark-env.sh:
+        SPARK_PRINT_LAUNCH_COMMAND: "1"
+  driver:
+    configOverrides:
+      spark-env.sh:
+        TEST_SPARK_ENV_SH: driver
+      security.properties:
+        networkaddress.cache.ttl: "42"
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            # A custom log configuration points the log config Volume at the ConfigMap above,
+            # which holds no `security.properties`.
+            custom:
+              configMap: config-overrides-log-config
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+        - name: result
+          mountPath: /stackable/spark/result
+  executor:
+    replicas: 1
+    configOverrides:
+      spark-env.sh:
+        TEST_SPARK_ENV_SH: executor
+      security.properties:
+        networkaddress.cache.ttl: "43"
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: config-overrides-log-config
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  volumes:
+    - name: script
+      configMap:
+        name: check-config-overrides
+    - name: result
+      persistentVolumeClaim:
+        claimName: config-overrides-result
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-config-overrides
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

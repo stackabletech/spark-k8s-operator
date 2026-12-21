@@ -1,0 +1,11 @@
+{%- for n in [1, 2] %}
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-pi-s3-{{ n }}
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: Succeeded
+{%- endfor %}

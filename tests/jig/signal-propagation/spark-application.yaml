@@ -1,0 +1,116 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: failing-job
+data:
+  # Starts up, runs a real Spark action, and only then fails, so the exit code under test is a
+  # failing application's and not a startup or submission error's.
+  failing-job.py: |
+    from pyspark.sql import SparkSession
+
+    spark = SparkSession.builder.appName("failing-job").getOrCreate()
+
+    # forces an actual computation
+    print(f"count = {spark.range(1000).count()}")
+
+    raise RuntimeError("deliberate failure to test exit code propagation")
+---
+# The agent ships to an address nothing listens on. It only has to be there, and to stop when the
+# driver's Spark process ends.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vector-aggregator-discovery
+data:
+  ADDRESS: http://vector-aggregator:6000
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: failure-propagation
+spec:
+  vectorAggregatorConfigMapName: vector-aggregator-discovery
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: "local:///stackable/spark/jobs/failing-job.py"
+  cleanup:
+    afterSucceeded: 0s
+    afterFailed: 0s
+  driver:
+    config:
+      logging:
+        enableVectorAgent: true
+      volumeMounts:
+        - name: script
+          mountPath: /stackable/spark/jobs
+  # The executors only run the tasks of the range/count job, they never read the script, so they do
+  # not need the volume mounted.
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: true
+  volumes:
+    - name: script
+      configMap:
+        name: failing-job
+---
+# The driver pod exists from submission until the reconcile that sets the terminal phase, so it is
+# seen here, before the phase below. Without it, driver-gone.yaml would also pass on a selector no
+# driver pod ever carried.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    spark-role: driver
+    app.kubernetes.io/instance: failure-propagation
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: failure-propagation
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}
+---
+# The Job runs the image of the version under test, which is what tells the `spark_version` values
+# apart.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: failure-propagation
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers:
+        - name: spark-submit
+{%- if dimensions.spark_version.custom_image %}
+          image: "{{ dimensions.spark_version.custom_image }}"
+{%- else %}
+          image: {$jig/contains: '/spark-k8s:{{ dimensions.spark_version.version }}-stackable'}
+{%- endif %}
+---
+# The agent the post hook has to stop, in the pod template the driver is created from. Positional,
+# since a list inside `$jig/yaml` has no schema to key it by.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: failure-propagation-driver-pod-template
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  template.yaml:
+    $jig/yaml:
+      spec:
+        containers:
+          - name: spark
+          - name: vector

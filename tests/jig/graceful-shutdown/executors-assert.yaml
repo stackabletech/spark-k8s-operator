@@ -1,0 +1,14 @@
+# Two executors alive: Running, and not being deleted. A terminating pod is still listed, and keeps
+# the log lines `busy_executors.sh` looks for, without being able to do any work. Polled until a
+# pod stopped earlier is gone, since it counts towards the two until then.
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    jig.stackable.tech/count: "2"
+    spark-role: executor
+    app.kubernetes.io/instance: graceful-shutdown
+  deletionTimestamp: {$jig/absent: true}
+status:
+  phase: Running

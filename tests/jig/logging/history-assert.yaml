@@ -1,0 +1,17 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-automatic-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-custom-log-config
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

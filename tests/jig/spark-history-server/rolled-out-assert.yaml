@@ -1,0 +1,12 @@
+# The history StatefulSet has seen its latest spec, has its replica ready and no pod left on an older
+# template: what `kubectl rollout status` waits for. The sweep starts every deletion from this.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: spark-history-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}

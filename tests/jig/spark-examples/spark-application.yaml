@@ -1,0 +1,79 @@
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-examples
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  # Keep the finished driver pod for a while, so check-driver-kept can see it.
+  cleanup:
+    afterSucceeded: 1m
+    afterFailed: 1h
+  mainClass: org.apache.spark.examples.SparkALS
+  mainApplicationFile: "local:///stackable/spark/examples/jars/spark-examples.jar"
+  job:
+    config:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              preference:
+                matchExpressions:
+                  - key: disktype
+                    operator: In
+                    values:
+                      - ssd
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    replicas: 1
+    config:
+      logging:
+        enableVectorAgent: false
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-examples
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}
+---
+# The job's affinity reaches the spark-submit Job, and the Job runs the image of the version under
+# test, which is what tells the `spark_version` values apart.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-examples
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers:
+        - name: spark-submit
+{%- if dimensions.spark_version.custom_image %}
+          image: "{{ dimensions.spark_version.custom_image }}"
+{%- else %}
+          image: {$jig/contains: '/spark-k8s:{{ dimensions.spark_version.version }}-stackable'}
+{%- endif %}
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              preference:
+                matchExpressions:
+                  - key: disktype
+                    operator: In
+                    values:
+                      - ssd
+status:
+  succeeded: 1

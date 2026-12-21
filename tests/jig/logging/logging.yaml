@@ -1,0 +1,81 @@
+# Checks that every container of a SparkHistoryServer and of four SparkApplications ships its log
+# output to a Vector aggregator, for automatic and custom log configuration. The aggregator's config
+# filters events per pod and container, and `test_log_aggregation.py` fails on any filter that
+# counted nothing, naming all of them at once. The init containers `job` and `requirements` are part
+# of that: they exit within seconds, and a log they wrote but never shipped fails the case.
+#
+# Each `spark_version` value runs the same claim, because the log files are written by that image's
+# log4j2 and Python.
+#
+# The agent config includes the `containerdebug` logs, which spark-k8s-operator ships from
+# release-26.11 on, so the aggregation check fails against 26.7.0. With the 26.7.0 operators, only
+# Spark 4.1.2 has an image.
+dimensions:
+  - spark_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - manifests: vector-aggregator.yaml
+      - helm:
+          release: spark-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: install-minio
+    timeout: 15m
+    steps:
+      - manifests: minio.yaml
+      - helm:
+          release: eventlog-minio
+          chart: minio
+          repo: https://charts.bitnami.com/bitnami
+          version: "14.6.16"
+          values: minio-values.yaml
+      - manifests: minio-assert.yaml
+
+  # The history server refuses to start when its log directory does not exist, and an S3 prefix
+  # exists only once something is under it. A check, so it retries until MinIO answers.
+  - id: prepare-bucket
+    needs: [install-minio]
+    timeout: 3m
+    steps:
+      - check: >-
+          kubectl -n {{ namespace }} exec eventlog-minio-client -- bash -c
+          'mc alias set eventlog-minio http://eventlog-minio:9000 "$MINIO_SERVER_ACCESS_KEY" "$MINIO_SERVER_SECRET_KEY"
+          && mc mb --ignore-existing eventlog-minio/spark-logs/eventlogs'
+
+  - id: install-history-server
+    needs: [install-vector-aggregator, prepare-bucket]
+    timeout: 15m
+    steps:
+      - manifests: history.yaml
+      - manifests: history-assert.yaml
+
+  # Independent of the history server: the applications write no event logs.
+  - id: run-applications
+    needs: [install-vector-aggregator]
+    timeout: 15m
+    steps:
+      - manifests: applications.yaml
+      - manifests: applications-assert.yaml
+
+  - id: test-runner
+    timeout: 5m
+    steps:
+      - manifests: test-runner.yaml
+
+  - id: check-log-aggregation
+    needs: [install-history-server, run-applications, test-runner]
+    timeout: 10m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted.
+      - check:
+          program: test_log_aggregation.py
+          pod: test-runner-0

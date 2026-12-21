@@ -1,0 +1,8 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: eventlog-minio
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1

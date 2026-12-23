@@ -17,7 +17,6 @@ use stackable_operator::{
     product_logging::framework::{VECTOR_CONFIG_FILE, calculate_log_volume_size_limit},
     v2::{
         builder::pod::container::{EnvVarSet, new_container_builder},
-        product_logging::framework::vector_container,
         role_group_utils::ResourceNames,
         role_utils::JavaCommonConfig,
         types::operator::{RoleGroupName, RoleName},
@@ -202,7 +201,7 @@ pub fn executor_pod_template(
                 .expect("DEFAULT_SPARK_CONNECT_GROUP_NAME is a valid role group name"),
         };
 
-        template.add_container(vector_container(
+        template.add_init_container(product_logging::build_native_logging_container(
             SparkConnectContainer::Vector.name(),
             resolved_product_image,
             vector_log_config,

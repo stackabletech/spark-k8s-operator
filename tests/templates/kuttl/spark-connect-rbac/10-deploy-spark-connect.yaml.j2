@@ -1,0 +1,61 @@
+# The kuttl twin of the jig case `spark-connect-rbac`: a SparkConnectServer whose ServiceAccount is
+# bound to nothing but the chart's `spark-connect-clusterrole` starts its executor and runs a client
+# query on every supported Spark version, and the API server refuses none of the server's requests
+# while it does. The stop path is not covered, see the jig case.
+#
+# It runs on the `spark` dimension, 4.2 included, which `spark-connect` cannot: that test loads the
+# Iceberg runtime, which has no release for Spark 4.2. This one has no connectors and no Iceberg.
+#
+# The server logs to the console only, so 30-assert.yaml can read its log through the API.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-log-config
+data:
+  log4j2.properties: |-
+    appenders = CONSOLE
+
+    appender.CONSOLE.type = Console
+    appender.CONSOLE.name = CONSOLE
+    appender.CONSOLE.target = SYSTEM_ERR
+    appender.CONSOLE.layout.type = PatternLayout
+    appender.CONSOLE.layout.pattern = %d{ISO8601} %p [%t] %c - %m%n
+
+    rootLogger.level=INFO
+    rootLogger.appenderRefs = CONSOLE
+    rootLogger.appenderRef.CONSOLE.ref = CONSOLE
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+spec:
+  image:
+{% if test_scenario['values']['spark'].find(",") > 0 %}
+    custom: "{{ test_scenario['values']['spark'].split(',')[1] }}"
+    productVersion: "{{ test_scenario['values']['spark'].split(',')[0] }}"
+{% else %}
+    productVersion: "{{ test_scenario['values']['spark'] }}"
+{% endif %}
+    pullPolicy: IfNotPresent
+  server:
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config
+  executor:
+    configOverrides:
+      spark-defaults.conf:
+        spark.executor.instances: "1"
+        spark.executor.memoryOverhead: "1m"
+    config:
+      logging:
+        enableVectorAgent: false
+        containers:
+          spark:
+            custom:
+              configMap: spark-connect-log-config

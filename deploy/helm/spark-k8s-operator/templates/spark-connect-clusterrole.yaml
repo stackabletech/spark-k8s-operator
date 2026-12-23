@@ -9,33 +9,56 @@ metadata:
   labels:
   {{- include "spark-k8s-operator.labels" . | nindent 4 }}
 rules:
-  # The Spark Connect Server manages executor pods and their supporting resources at runtime.
+  # The Spark Connect Server runs the Spark driver in client mode and manages its executors
+  # through the Kubernetes API.
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      # Executor pods are created, and the driver pod is read and awaited (get, watch).
+      - create
+      - get
+      - list
+      - watch
+      # Labelling and annotating executor pods (executor id, inactive, decommissioning).
+      - patch
+      # Delete by name: finished executors. Delete by selector: stop, timed-out and excess
+      # executor requests.
+      - delete
+      - deletecollection
   - apiGroups:
       - ""
     resources:
       - configmaps
+    verbs:
+      # One ConfigMap with the Spark configuration per application for the executors, owned by
+      # the driver Pod. Deleted by selector on stop.
+      - create
+      - deletecollection
+  - apiGroups:
+      - ""
+    resources:
       - persistentvolumeclaims
-      - pods
-      - secrets
+    verbs:
+      # On-demand executor PVCs. Existing ones are listed to be reused, and deleted by
+      # selector on stop.
+      - create
+      - list
+      - deletecollection
+  - apiGroups:
+      - ""
+    resources:
       - services
     verbs:
-      - create
-      - delete
+      # The driver deletes the services labelled with its application id on stop
+      # (spark.kubernetes.driver.service.deleteOnTermination, default true). In client mode
+      # it does not create any.
       - deletecollection
-      - get
-      - list
-      - patch
-      - update
-      - watch
-  # Spark 4.2 and later apply (server-side) a NetworkPolicy for the executor pods. It is owned by
-  # the driver pod and thereby garbage collected, so no delete is needed.
-  - apiGroups:
-      - networking.k8s.io
-    resources:
-      - networkpolicies
-    verbs:
-      - create
-      - patch
+  # Secrets are deliberately not granted. The driver only builds executor pod specs that
+  # reference Secrets (mounted or as env vars); the kubelet resolves them. Spark only reads and
+  # writes Secret objects in the cluster-mode submission step, which the operator does not use.
+  # NetworkPolicies are not granted either: Spark only applies them in that submission step.
 {{ if .Capabilities.APIVersions.Has "security.openshift.io/v1" }}
   - apiGroups:
       - security.openshift.io

@@ -1,0 +1,15 @@
+# The driver created exactly one executor pod, with the server's ServiceAccount, and it is ready. The
+# sleep keeps a client from connecting while executors still come and go, which fails for reasons
+# this test does not check.
+---
+apiVersion: kuttl.dev/v1beta1
+kind: TestAssert
+timeout: 600
+commands:
+  - script: |
+      set -eu
+      SELECTOR=app.kubernetes.io/instance=spark-connect,spark-role=executor
+      kubectl wait --for=condition=Ready pod -l "$SELECTOR" -n "$NAMESPACE" --timeout=10m
+      SERVICE_ACCOUNTS=$(kubectl get pod -l "$SELECTOR" -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.spec.serviceAccountName}{"\n"}{end}')
+      test "$SERVICE_ACCOUNTS" = spark-connect-serviceaccount
+      sleep 10

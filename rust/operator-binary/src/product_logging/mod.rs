@@ -49,9 +49,9 @@ pub fn vector_config_file_content() -> String {
 /// TODO: Document why we set a VECTOR_GRACEFUL_SHUTDOWN_LIMIT of 10s.
 ///
 /// FIXME: All of this belongs into [`vector_container`], but we were forced to take a shortcut...
-/// See https://github.com/stackabletech/issues/issues/860 for details.
-/// Replace with `stackable_operator::v2::product_logging::framework::vector_native_sidecar` once
-/// released (stackabletech/operator-rs#1317).
+/// See <https://github.com/stackabletech/issues/issues/860> for details.
+/// Replace with `stackable_operator::v2::product_logging::framework::vector_container` and
+/// `VectorContainerMode::NativeSidecar` once released (stackabletech/operator-rs#1317).
 ///
 /// [`PodBuilder::add_init_container`]: stackable_operator::builder::pod::PodBuilder::add_init_container
 pub fn build_native_logging_container(

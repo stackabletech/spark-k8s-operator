@@ -15,7 +15,7 @@ use stackable_operator::{
     },
     kube::ResourceExt,
     product_logging::{
-        framework::{capture_shell_output, create_vector_shutdown_file_command},
+        framework::capture_shell_output,
         spec::{ContainerLogConfig, ContainerLogConfigChoice, Logging},
     },
     v2::{
@@ -302,15 +302,13 @@ pub(crate) fn pod_template(
     );
 
     if config.logging.enable_vector_agent {
-        env = env.with_value(
-            &STACKABLE_POST_HOOK,
-            [
-                // Wait for Vector to gather the logs.
-                "sleep 10",
-                &create_vector_shutdown_file_command(VOLUME_MOUNT_PATH_LOG),
-            ]
-            .join("; "),
-        );
+        // Keeps the Spark container running after the job, because the kubelet only sends SIGTERM to
+        // the Vector sidecar once the Spark container has exited, and Vector does not read the log
+        // files again on shutdown. It checks a file that is no longer written to only about every
+        // 2 s, but in tests with the same Vector version, waits of 1 s and 3 s still lost the last
+        // log line in some runs, 10 s in none.
+        // The native sidecar ignores the shutdown file, so it is not created.
+        env = env.with_value(&STACKABLE_POST_HOOK, "sleep 10");
     }
     // The env overrides are merged in last so that they override any operator-set environment
     // variable.
@@ -372,12 +370,9 @@ pub(crate) fn pod_template(
         .affinity(&config.affinity)
         .service_account_name(service_account.name_any());
 
-    let init_containers = init_containers(validated, &config.logging)?;
-
-    for init_container in init_containers {
-        pb.add_init_container(init_container.clone());
-    }
-
+    // Vector is added before the other init containers. Init containers start in order, and a failing
+    // one stops the start of all later ones, so Vector has to run already to ship the logs of e.g.
+    // a failed requirements installation.
     if config.logging.enable_vector_agent {
         let vector_aggregator_config_map_name = spark_application
             .spec
@@ -412,6 +407,12 @@ pub(crate) fn pod_template(
             // Overrides the placeholder cluster name set by `vector_container`.
             EnvVarSet::new().with_value(&ENV_VAR_NAME_VECTOR_CLUSTER_NAME, validated.name.as_ref()),
         ));
+    }
+
+    let init_containers = init_containers(validated, &config.logging)?;
+
+    for init_container in init_containers {
+        pb.add_init_container(init_container.clone());
     }
 
     let mut pod_template = pb.build_template();
@@ -699,6 +700,62 @@ mod tests {
             .collect();
 
         assert_eq!(vec![Some(application_name.to_string())], cluster_names);
+    }
+
+    /// Init containers start in order, and a failing one stops the start of all later ones. Vector
+    /// therefore comes first, so that it ships the logs of e.g. a failed requirements installation.
+    #[test]
+    fn vector_is_the_first_init_container() {
+        let yaml = indoc! {r#"
+            apiVersion: spark.stackable.tech/v1alpha1
+            kind: SparkApplication
+            metadata:
+              name: spark-example
+              namespace: default
+              uid: 12345678-1234-1234-1234-123456789012
+            spec:
+              mode: cluster
+              mainApplicationFile: test.py
+              image: oci.example.org/my-jobs:1.0.0
+              sparkImage:
+                productVersion: 1.2.3
+              vectorAggregatorConfigMapName: vector-aggregator-discovery
+              deps:
+                requirements:
+                  - pandas
+              driver:
+                config:
+                  logging:
+                    enableVectorAgent: true
+        "#};
+        let validated = validated_from_yaml(yaml, None);
+        let driver_config = validated
+            .spark_application
+            .driver_config()
+            .expect("the driver config resolves");
+        let env = validated
+            .spark_application
+            .env(&None, &None, None)
+            .expect("the base environment can be built");
+
+        let init_container_names: Vec<String> = pod_template(
+            &validated,
+            SparkApplicationRole::Driver,
+            &driver_config,
+            &[],
+            &env,
+            &test_service_account(),
+        )
+        .expect("the driver pod template can be built")
+        .spec
+        .expect("the pod template has a spec")
+        .init_containers
+        .into_iter()
+        .flatten()
+        .map(|container| container.name)
+        .collect();
+
+        assert_eq!(vec!["vector", "job", "requirements"], init_container_names);
     }
 
     /// Runs the real validate step against the given SparkApplication YAML, optionally with a

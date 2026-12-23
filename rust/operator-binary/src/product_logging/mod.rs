@@ -46,7 +46,14 @@ pub fn vector_config_file_content() -> String {
 /// which then sends the remaining logs. If Vector crashes, the container exits and the kubelet
 /// restarts it.
 ///
-/// TODO: Document why we set a VECTOR_GRACEFUL_SHUTDOWN_LIMIT of 10s.
+/// After SIGTERM, Vector gets 10 s to send the remaining logs before it forces the shutdown
+/// (`VECTOR_GRACEFUL_SHUTDOWN_LIMIT_SECS`, Vector's default is 60 s). With a reachable aggregator,
+/// Vector exited about 1 s after SIGTERM in tests. With an unreachable one, the limit bounds how long
+/// Vector keeps a finished driver or executor Pod running. When the Pod is deleted, Vector only gets
+/// SIGTERM after the Spark container has terminated, and both share the Pod's termination grace
+/// period (Kubernetes default 30 s, not set by the operator). The kubelet force-terminates containers
+/// that still run when it is over, so a limit beyond would not take effect. This is a judgment call and does not
+/// reflect a well tested limit.
 ///
 /// FIXME: All of this belongs into [`vector_container`], but we were forced to take a shortcut...
 /// See <https://github.com/stackabletech/issues/issues/860> for details.

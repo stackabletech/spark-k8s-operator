@@ -64,7 +64,7 @@ use crate::{
             FILE_LOG_DIRECTORY, FILE_LOG_MAX_FILES, FILE_LOG_ROTATION_PERIOD,
             JVM_SECURITY_PROPERTIES_FILE, LISTENER_VOLUME_DIR, LISTENER_VOLUME_NAME,
             LOG4J2_CONFIG_FILE, MAX_SPARK_LOG_FILES_SIZE, METRICS_PROPERTIES_FILE,
-            POD_TEMPLATE_FILE, SPARK_DEFAULTS_FILE_NAME, SPARK_NO_DAEMONIZE,
+            POD_TEMPLATE_FILE, SPARK_AUTHENTICATE, SPARK_DEFAULTS_FILE_NAME, SPARK_NO_DAEMONIZE,
             VOLUME_MOUNT_NAME_CONFIG, VOLUME_MOUNT_NAME_LOG, VOLUME_MOUNT_NAME_LOG_CONFIG,
             VOLUME_MOUNT_PATH_CONFIG, VOLUME_MOUNT_PATH_LOG, VOLUME_MOUNT_PATH_LOG_CONFIG,
         },
@@ -482,6 +482,9 @@ pub(crate) fn server_properties(
             "spark.ui.prometheus.enabled".to_string(),
             Some("true".to_string()),
         ),
+        // Applies to the executors too. It is set here and not in `executor_properties`, which are
+        // merged later and would replace a value from the server's `configOverrides`.
+        (SPARK_AUTHENTICATE.to_string(), Some("true".to_string())),
     ]
     .into();
 

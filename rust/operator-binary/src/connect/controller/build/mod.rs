@@ -279,10 +279,47 @@ mod tests {
     use super::*;
     use crate::{
         connect::{common::object_name, crd::SparkConnectContainer},
-        crd::constants::{SPARK_DEFAULTS_FILE_NAME, VOLUME_MOUNT_PATH_LOG},
+        crd::constants::{SPARK_AUTHENTICATE, SPARK_DEFAULTS_FILE_NAME, VOLUME_MOUNT_PATH_LOG},
     };
 
     const PULL_POLICY_PROPERTY: &str = "spark.kubernetes.container.image.pullPolicy";
+
+    /// The lines that set `property` in the rendered `spark-defaults.conf`, with the given
+    /// `configOverrides` for it.
+    fn rendered_property_lines(
+        mut validated: ValidatedSparkConnectServer,
+        property: &str,
+        server_override: Option<&str>,
+        executor_override: Option<&str>,
+    ) -> Vec<String> {
+        for (overrides, value) in [
+            (&mut validated.server_overrides, server_override),
+            (&mut validated.executor_overrides, executor_override),
+        ] {
+            if let Some(value) = value {
+                overrides
+                    .config_overrides
+                    .spark_defaults_conf
+                    .overrides
+                    .insert(property.to_string(), value.to_string());
+            }
+        }
+
+        let resources = build(&validated, &[]).expect("the resources can be built");
+        let server_cm_name = object_name(&validated.name_any(), SparkConnectRole::Server);
+        let prefix = format!("{property}=");
+        resources
+            .config_maps
+            .iter()
+            .find(|cm| cm.name_any() == server_cm_name)
+            .and_then(|cm| cm.data.as_ref())
+            .and_then(|data| data.get(SPARK_DEFAULTS_FILE_NAME))
+            .expect("the server ConfigMap contains spark-defaults.conf")
+            .lines()
+            .filter(|line| line.starts_with(&prefix))
+            .map(str::to_string)
+            .collect()
+    }
 
     #[rstest]
     #[case::from_the_resolved_image(None, None, "Never")]
@@ -293,36 +330,36 @@ mod tests {
         #[case] executor_override: Option<&str>,
         #[case] expected: &str,
     ) {
-        let mut validated = test_support::validated_cluster_with_s3_tls(&PullPolicy::Never);
-        for (overrides, value) in [
-            (&mut validated.server_overrides, server_override),
-            (&mut validated.executor_overrides, executor_override),
-        ] {
-            if let Some(value) = value {
-                overrides
-                    .config_overrides
-                    .spark_defaults_conf
-                    .overrides
-                    .insert(PULL_POLICY_PROPERTY.to_string(), value.to_string());
-            }
-        }
+        assert_eq!(
+            rendered_property_lines(
+                test_support::validated_cluster_with_s3_tls(&PullPolicy::Never),
+                PULL_POLICY_PROPERTY,
+                server_override,
+                executor_override,
+            ),
+            [format!("{PULL_POLICY_PROPERTY}={expected}")]
+        );
+    }
 
-        let resources = build(&validated, &[]).expect("the resources can be built");
-        let server_cm_name = object_name(&validated.name_any(), SparkConnectRole::Server);
-        let spark_defaults = resources
-            .config_maps
-            .iter()
-            .find(|cm| cm.name_any() == server_cm_name)
-            .and_then(|cm| cm.data.as_ref())
-            .and_then(|data| data.get(SPARK_DEFAULTS_FILE_NAME))
-            .expect("the server ConfigMap contains spark-defaults.conf");
-
-        assert!(
-            spark_defaults
-                .lines()
-                .any(|line| line == format!("{PULL_POLICY_PROPERTY}={expected}")),
-            "expected {PULL_POLICY_PROPERTY}={expected} in\n {spark_defaults}"
-        )
+    #[rstest]
+    #[case::on_by_default(None, None, "true")]
+    #[case::server_override_wins(Some("false"), None, "false")]
+    #[case::executor_override_wins(None, Some("false"), "false")]
+    #[case::executor_wins_over_server(Some("true"), Some("false"), "false")]
+    fn config_overrides_override_the_authentication_default(
+        #[case] server_override: Option<&str>,
+        #[case] executor_override: Option<&str>,
+        #[case] expected: &str,
+    ) {
+        assert_eq!(
+            rendered_property_lines(
+                test_support::minimal_validated_cluster(),
+                SPARK_AUTHENTICATE,
+                server_override,
+                executor_override,
+            ),
+            [format!("{SPARK_AUTHENTICATE}={expected}")]
+        );
     }
 
     /// The server container starts `containerdebug` from the validated server config. The

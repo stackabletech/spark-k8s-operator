@@ -25,9 +25,29 @@ WARNING: `spark.ssl.enabled=true` does not enable RPC encryption; `spark.ssl.rpc
 
 == Authentication
 
-Both transport-encryption options build on Spark's shared-secret authentication, so set `spark.authenticate: "true"` first.
+The operator turns on Spark's shared-secret authentication (`spark.authenticate`) by default for SparkApplications and Spark Connect servers.
+The driver and the executors then refuse RPC requests, including the ones that start a block transfer, from peers that do not hold the secret.
 On Kubernetes Spark generates and propagates the secret itself, so no `spark.authenticate.secret` is needed.
-The driver and the executors log `authentication enabled` once this is active.
+The driver and the executors log `authentication enabled` when this is active.
+
+Authentication alone does not encrypt the traffic.
+Both transport-encryption options below build on it, so leave it on when you use one of them.
+
+Authentication does not replace network isolation.
+Use a NetworkPolicy to restrict which Pods can reach the ports of the driver and the executors.
+
+The setting does not authenticate the clients of a Spark Connect server either.
+Any client that can reach the server can still run code in it, see xref:usage-guide/spark-connect.adoc#_rbac_and_security[RBAC and security].
+
+NOTE: Spark passes the generated secret to the executors as an environment variable in the spec of the executor Pods.
+Users who can read Pods in the namespace can therefore read the secret and pass the authentication.
+
+To override the default, set `spark.authenticate` yourself:
+
+* For a SparkApplication, in `spec.sparkConf`.
+* For a Spark Connect server, in `configOverrides` for `spark-defaults.conf`, under `spec.server` or `spec.executor`.
+  Either one applies to the server and its executors.
+  If both set it, the value under `spec.executor` wins.
 
 == Encrypting RPC with `spark.network.crypto` (recommended)
 
@@ -38,7 +58,6 @@ There are no keystores or passwords to deliver:
 [source,yaml]
 ----
 sparkConf:
-  spark.authenticate: "true"
   spark.network.crypto.enabled: "true"
 ----
 
@@ -61,7 +80,6 @@ Only the parts that differ from the <<complete-example,complete example>> are sh
 # SparkApplication, showing only what differs from the complete example
 spec:
   sparkConf:
-    spark.authenticate: "true"
     spark.ssl.rpc.enabled: "true" # <1>
     spark.ssl.rpc.keyStore: /stackable/tls/keystore.p12
     spark.ssl.rpc.keyStoreType: PKCS12
@@ -122,8 +140,7 @@ The recommended combination -- authenticated, AES-encrypted transport, encrypted
 ----
 include::example$example-sparkapp-encryption-crypto.yaml[]
 ----
-<1> Shared-secret authentication; the secret is generated and propagated automatically.
-<2> RPC and block transfer encrypted with AES.
-<3> Shuffle files, spills, and on-disk cached and broadcast blocks encrypted at rest.
-<4> Web UI over TLS.
-<5> Provides the `keystore.p12` used above, from the `tls` SecretClass.
+<1> RPC and block transfer encrypted with AES.
+<2> Shuffle files, spills, and on-disk cached and broadcast blocks encrypted at rest.
+<3> Web UI over TLS.
+<4> Provides the `keystore.p12` used above, from the `tls` SecretClass.

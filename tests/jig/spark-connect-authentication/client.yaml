@@ -1,0 +1,143 @@
+# The client runs an aggregation with a shuffle, then connects to the server's RPC port and to every
+# block manager as a peer that does not authenticate. It prints one `spark-connect-authentication:`
+# line per check and exits non-zero if one failed, so the Job succeeding is the claim.
+#
+# The client image's Spark version has to match the server's, so it takes the dimension's version.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-connect-client
+data:
+  check.py: |
+    import json
+    import socket
+    import struct
+    import sys
+    import time
+    import urllib.request
+
+    import pyspark.sql.functions as fn
+    from pyspark.sql import SparkSession
+
+    failures = []
+
+    def report(name, problem):
+        if problem:
+            failures.append(name)
+            print(f"spark-connect-authentication: FAILED {name}: {problem}", flush=True)
+        else:
+            print(f"spark-connect-authentication: ok {name}", flush=True)
+
+    def unauthenticated_peer(host, port):
+        """Returns None if Spark's SASL handler refuses an RpcRequest sent without a handshake, or
+        what happened instead."""
+        message = bytes(1)
+        frame = struct.pack(">qbqi", 21 + len(message), 3, 1, len(message)) + message
+        try:
+            with socket.create_connection((host, port), timeout=30) as conn, conn.makefile("rb") as stream:
+                conn.sendall(frame)
+                length, kind = struct.unpack(">qb", stream.read(9))
+                reply = stream.read(length - 9)
+        except (OSError, struct.error) as error:
+            return f"{host}:{port} did not send an RPC reply: {error!r}"
+        if kind != 5:
+            return f"{host}:{port} answered with message type {kind}, not an RpcFailure"
+        text = reply[12:].decode("utf-8", "replace")
+        if "Expected SaslMessage" not in text:
+            return f"{host}:{port} refused for another reason: {text.splitlines()[:1]}"
+        return None
+
+    remote, rest_api = sys.argv[1:]
+
+    def get(path):
+        with urllib.request.urlopen(f"{rest_api}/applications{path}", timeout=30) as response:
+            return json.load(response)
+
+    # The server's block manager and one per active executor. Until the block manager of an executor
+    # has registered, its `hostPort` has no port.
+    def registered_block_managers(app_id):
+        host_ports = [executor["hostPort"] for executor in get(f"/{app_id}/executors")]
+        return [
+            (host, int(port))
+            for host, _, port in (host_port.rpartition(":") for host_port in host_ports)
+            if host
+        ]
+
+    # The Services may not resolve yet, and the executors register one after the other.
+    deadline = time.monotonic() + 180
+    while True:
+        try:
+            (app,) = get("")
+            if len(registered_block_managers(app["id"])) >= 3:
+                break
+            problem = "fewer than three block managers registered"
+        except (OSError, ValueError) as error:
+            problem = repr(error)
+        if time.monotonic() > deadline:
+            raise SystemExit(f"spark-connect-authentication: FAILED server not ready: {problem}")
+        time.sleep(1)
+
+    spark = SparkSession.builder.appName("authentication").remote(remote).getOrCreate()
+    rows = (
+        spark.range(0, 100000, numPartitions=8)
+        .groupBy((fn.col("id") % 10).alias("bucket"))
+        .count()
+        .collect()
+    )
+    spark.stop()
+    counts = sorted(row["count"] for row in rows)
+    report("query", None if counts == [10000] * 10 else f"expected 10 buckets of 10000 rows, got {counts}")
+
+    properties = dict(get(f"/{app['id']}/environment")["sparkProperties"])
+    report("server RPC refuses an unauthenticated peer",
+           unauthenticated_peer(properties["spark.driver.host"], int(properties["spark.driver.port"])))
+    block_managers = registered_block_managers(app["id"])
+    report("three block managers", None if len(block_managers) == 3 else f"found {block_managers}")
+    for host, port in block_managers:
+        report(f"block manager {host}:{port} refuses an unauthenticated peer", unauthenticated_peer(host, port))
+
+    if failures:
+        raise SystemExit(f"{len(failures)} checks failed: {', '.join(failures)}")
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-connect-client
+spec:
+  # No retry: a check that fails once fails the case.
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: client
+          image: oci.stackable.tech/stackable/spark-connect-client:{{ dimensions.spark_version.version }}-stackable0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          command:
+            - /usr/bin/python
+            - /app/check.py
+            - sc://spark-connect-server
+            - http://spark-connect-server-metrics:4040/api/v1
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: client
+              mountPath: /app
+      volumes:
+        - name: client
+          configMap:
+            name: spark-connect-client
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-connect-client
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  succeeded: 1

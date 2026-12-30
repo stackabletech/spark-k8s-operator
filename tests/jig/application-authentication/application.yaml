@@ -1,0 +1,127 @@
+# An application with two executors and no security settings in `sparkConf`. The script prints one
+# `application-authentication:` line per check and fails after the last one, so a failure is named in
+# the driver's log, which check-verdict reads.
+#
+# The Vector agent stays off: log shipping is what the `logging` case tests.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: my-job
+data:
+  my-job.py: |
+    import socket
+    import struct
+    import time
+
+    from pyspark.sql import SparkSession
+
+    failures = []
+
+    def report(name, problem):
+        if problem:
+            failures.append(name)
+            print(f"application-authentication: FAILED {name}: {problem}", flush=True)
+        else:
+            print(f"application-authentication: ok {name}", flush=True)
+
+    def unauthenticated_peer(host, port):
+        """Returns None if Spark's SASL handler refuses an RpcRequest sent without a handshake, or
+        what happened instead."""
+        message = bytes(1)
+        frame = struct.pack(">qbqi", 21 + len(message), 3, 1, len(message)) + message
+        try:
+            with socket.create_connection((host, port), timeout=30) as conn, conn.makefile("rb") as stream:
+                conn.sendall(frame)
+                length, kind = struct.unpack(">qb", stream.read(9))
+                reply = stream.read(length - 9)
+        except (OSError, struct.error) as error:
+            return f"{host}:{port} did not send an RPC reply: {error!r}"
+        if kind != 5:
+            return f"{host}:{port} answered with message type {kind}, not an RpcFailure"
+        text = reply[12:].decode("utf-8", "replace")
+        if "Expected SaslMessage" not in text:
+            return f"{host}:{port} refused for another reason: {text.splitlines()[:1]}"
+        return None
+
+    spark = SparkSession.builder.appName("spark-authentication").getOrCreate()
+    sc = spark.sparkContext
+
+    # The driver's block manager and one per executor. Spark may start the job before both executors
+    # are up, and reports port 0 for an executor whose block manager has not registered yet.
+    def registered_block_managers():
+        infos = sc._jsc.sc().statusTracker().getExecutorInfos()
+        return [(info.host(), info.port()) for info in infos if info.port() > 0]
+
+    deadline = time.monotonic() + 180
+    while len(registered_block_managers()) < 3 and time.monotonic() < deadline:
+        time.sleep(1)
+
+    counts = (
+        sc.parallelize(range(7000), 8)
+        .map(lambda i: (i % 7, 1))
+        .reduceByKey(lambda a, b: a + b)
+        .collectAsMap()
+    )
+    report("shuffle", None if counts == {i: 1000 for i in range(7)} else f"unexpected result {counts}")
+
+    conf = sc.getConf()
+    report("driver RPC refuses an unauthenticated peer",
+           unauthenticated_peer(conf.get("spark.driver.host"), int(conf.get("spark.driver.port"))))
+    block_managers = registered_block_managers()
+    report("three block managers", None if len(block_managers) == 3 else f"found {block_managers}")
+    for host, port in block_managers:
+        report(f"block manager {host}:{port} refuses an unauthenticated peer", unauthenticated_peer(host, port))
+
+    spark.stop()
+    if failures:
+        raise SystemExit(f"{len(failures)} checks failed: {', '.join(failures)}")
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-authentication
+spec:
+  sparkImage:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  mode: cluster
+  mainApplicationFile: local:///stackable/spark/jobs/my-job.py
+  # Keep the finished driver pod, so check-verdict can read its log.
+  cleanup:
+    afterSucceeded: 1h
+    afterFailed: 1h
+  # No security settings: what the operator renders by default is under test.
+  job:
+    config:
+      volumeMounts:
+        - name: jobs
+          mountPath: /stackable/spark/jobs
+  driver:
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: &mounts
+        - name: jobs
+          mountPath: /stackable/spark/jobs
+  executor:
+    replicas: 2
+    config:
+      logging:
+        enableVectorAgent: false
+      volumeMounts: *mounts
+  volumes:
+    - name: jobs
+      configMap:
+        name: my-job
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkApplication
+metadata:
+  name: spark-authentication
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  phase: {$jig/regex: 'Succeeded|Failed'}

@@ -144,7 +144,6 @@ spec:
     afterSucceeded: 1h
     afterFailed: 1h
   sparkConf:
-    spark.authenticate: "true"
     spark.network.crypto.enabled: "true"
     spark.io.encryption.enabled: "true"
     spark.io.encryption.keySizeBits: "256"

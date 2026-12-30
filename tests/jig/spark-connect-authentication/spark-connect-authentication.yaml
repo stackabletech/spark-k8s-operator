@@ -1,0 +1,27 @@
+# The claim: a SparkConnectServer that sets nothing about security in `configOverrides` answers a
+# client's aggregation with a shuffle on two executors, and its internal RPC port and the block
+# managers of the server and of both executors refuse a peer in another pod that does not
+# authenticate. The gRPC port the client uses is not part of the claim.
+#
+# After the query, the client pod sends each port an RPC request without the SASL handshake. It
+# requires the refusal of Spark's SASL handler, which sits in front of the RPC handler only with
+# `spark.authenticate`: a closed port, a timeout, an answer or any other error does not count. The
+# ports are not fixed, so the client reads them from the server's REST API.
+#
+# **Needs a spark-k8s-operator newer than 26.11.0**, which turns on `spark.authenticate` by default.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: install-spark-connect
+    timeout: 15m
+    steps:
+      - manifests: connect.yaml
+      - manifests: executor-assert.yaml
+        remains: 10s
+
+  - id: run-client
+    needs: [install-spark-connect]
+    timeout: 15m
+    steps:
+      - manifests: client.yaml

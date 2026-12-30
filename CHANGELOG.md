@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 - Bump `stackable-operator` to 0.124.0 ([#818]).
 - All containers the operator creates now set `allowPrivilegeEscalation: false` and drop all
   capabilities, so product Pods meet the `restricted` Pod Security Standard ([#818]).
+- Authentication between driver and executors (RPC and block transfer) is now on by default for
+  `SparkApplication`s and `SparkConnectServer`s. A user's own `spark.authenticate` value still wins.
+  Spark Connect servers restart during the operator upgrade and lose open client sessions ([#826]).
 
 ### Fixed
 
@@ -30,6 +33,7 @@ All notable changes to this project will be documented in this file.
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
 [#818]: https://github.com/stackabletech/spark-k8s-operator/pull/818
 [#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
+[#826]: https://github.com/stackabletech/spark-k8s-operator/pull/826
 
 ## [26.7.1] - 2026-12-16
 

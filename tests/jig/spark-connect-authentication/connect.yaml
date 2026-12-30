@@ -1,0 +1,35 @@
+# The Vector agent stays off: log shipping is what the `logging` case tests.
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+spec:
+  image:
+{%- if dimensions.spark_version.custom_image %}
+    custom: "{{ dimensions.spark_version.custom_image }}"
+{%- endif %}
+    productVersion: "{{ dimensions.spark_version.version }}"
+    pullPolicy: IfNotPresent
+  # No security settings in `configOverrides`: what the operator renders by default is under test.
+  server:
+    config:
+      logging:
+        enableVectorAgent: false
+  executor:
+    configOverrides:
+      spark-defaults.conf:
+        spark.executor.instances: "2"
+        spark.executor.memoryOverhead: "1m"
+    config:
+      logging:
+        enableVectorAgent: false
+---
+apiVersion: spark.stackable.tech/v1alpha1
+kind: SparkConnectServer
+metadata:
+  name: spark-connect
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

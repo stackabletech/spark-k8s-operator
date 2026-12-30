@@ -9,11 +9,10 @@ spec:
   mode: cluster
   mainApplicationFile: local:///stackable/spark/jobs/my-job.py
   sparkConf:
-    spark.authenticate: "true" # <1>
-    spark.network.crypto.enabled: "true" # <2>
-    spark.io.encryption.enabled: "true" # <3>
+    spark.network.crypto.enabled: "true" # <1>
+    spark.io.encryption.enabled: "true" # <2>
     spark.io.encryption.keySizeBits: "256"
-    spark.ssl.ui.enabled: "true" # <4>
+    spark.ssl.ui.enabled: "true" # <3>
     spark.ssl.ui.keyStore: /stackable/tls/keystore.p12
     spark.ssl.ui.keyStorePassword: ""
     spark.ssl.ui.keyStoreType: PKCS12
@@ -38,7 +37,7 @@ spec:
     - name: jobs
       configMap:
         name: my-job
-    - name: tls # <5>
+    - name: tls # <4>
       ephemeral:
         volumeClaimTemplate:
           metadata:

@@ -1,6 +1,23 @@
 = SDP upgrade notes
 :description: Instructions for upgrading the SDP versions.
 
+== Upgrade from SDP 26.11
+
+=== Authentication between driver and executors is on by default
+
+The operator now sets `spark.authenticate` to `true` for SparkApplications and Spark Connect servers.
+The driver and the executors authenticate each other with a shared secret for RPC and block transfer.
+Spark generates the secret, so you do not have to configure anything.
+If you set `spark.authenticate` yourself, your value still wins.
+The new default does not authenticate the clients of a Spark Connect server, see xref:usage-guide/spark-connect.adoc#_rbac_and_security[RBAC and security].
+
+* A SparkApplication that was started before the upgrade does not get the new default while it runs.
+  Delete and recreate the SparkApplication to get the default.
+* Spark Connect servers restart during the upgrade and get the new default that way.
+  Open client sessions are lost.
+
+See xref:usage-guide/security/encryption-in-transit.adoc#_authentication[Authentication] for details and for how to override the default.
+
 == Upgrade from SDP 26.3 to 26.7
 
 === Application templates changed from cluster-scoped to namespace-scoped

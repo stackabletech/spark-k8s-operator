@@ -798,6 +798,10 @@ impl v1alpha1::SparkApplication {
             "0.0".to_string(),
         );
 
+        // Spark generates the secret and passes it to the executors itself.
+        // It can be overwritten by the user with the "sparkConf" property.
+        submit_conf.insert(SPARK_AUTHENTICATE.to_string(), "true".to_string());
+
         submit_conf.insert(
             "spark.kubernetes.container.image.pullPolicy".to_string(),
             spark_image.image_pull_policy.clone(),
@@ -2572,6 +2576,61 @@ spec:
                 r#"--conf "spark.kubernetes.container.image.pullPolicy={expected}""#
             )),
             "expected pull policy {expected} in: {command}"
+        );
+    }
+
+    #[test]
+    fn authentication_is_on_by_default() {
+        let command = build_command_with_openlineage(
+            indoc! {r#"
+                apiVersion: spark.stackable.tech/v1alpha1
+                kind: SparkApplication
+                metadata:
+                  name: spark-example
+                  namespace: default
+                spec:
+                  mode: cluster
+                  mainApplicationFile: test.py
+                  sparkImage:
+                    productVersion: 1.2.3
+            "#},
+            "1.2.3",
+        );
+
+        assert!(
+            command.contains(r#"--conf "spark.authenticate=true""#),
+            "expected spark.authenticate=true in: {command}"
+        );
+    }
+
+    #[test]
+    fn spark_conf_can_turn_authentication_off() {
+        let command = build_command_with_openlineage(
+            indoc! {r#"
+                apiVersion: spark.stackable.tech/v1alpha1
+                kind: SparkApplication
+                metadata:
+                  name: spark-example
+                  namespace: default
+                spec:
+                  mode: cluster
+                  mainApplicationFile: test.py
+                  sparkImage:
+                    productVersion: 1.2.3
+                  sparkConf:
+                    spark.authenticate: "false"
+            "#},
+            "1.2.3",
+        );
+
+        assert_eq!(
+            1,
+            command.matches("spark.authenticate=").count(),
+            "the property must be passed exactly once, so that it is unambiguous: {command}"
+        );
+        assert!(
+            command.contains(r#"--conf "spark.authenticate=false""#),
+            "expected spark.authenticate=false in: {command}"
         );
     }
 

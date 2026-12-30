@@ -1,7 +1,9 @@
-# The claim: an application with `spark.authenticate`, `spark.network.crypto.enabled`, I/O encryption
-# and a TLS web UI runs a shuffle across two executors, its driver and every block manager refuse a
-# peer that does not hold the application's secret, and the UI answers over TLS with the plain port
-# redirecting to it.
+# The claim: an application with `spark.network.crypto.enabled`, I/O encryption and a TLS web UI runs
+# a shuffle across two executors, its driver and every block manager refuse a peer that does not hold
+# the application's secret, and the UI answers over TLS with the plain port redirecting to it.
+#
+# The application does not set `spark.authenticate`, which the encryption needs: the operator turns
+# it on by default.
 #
 # The refusal is what shows the transport is protected. Reading the settings back from the
 # SparkConf and running a shuffle would pass with a Spark that accepts the settings and then talks
@@ -10,9 +12,7 @@
 # error does not count. It does not show that the bytes after a successful handshake are encrypted;
 # nothing short of a packet capture would.
 #
-# With the 26.7.0 operators, run `--set spark_version=4.1.2`: only Spark 4.1.2 has a 26.7.0 image.
-# **Needs a spark-k8s-operator from release-26.11 on** for `cleanup`, which keeps the driver pod for
-# check-verdict (stackabletech/spark-k8s-operator#808).
+# **Needs a spark-k8s-operator newer than 26.11.0**, which turns on `spark.authenticate` by default.
 dimensions:
   - spark_version
 
@@ -31,5 +31,5 @@ tasks:
           log: {labels: {spark-role: driver, app.kubernetes.io/instance: spark-encryption-crypto}}
           container: spark
           contains: [{$jig/regex: 'transit-encryption: .*'}]
-          lacks: [{$jig/regex: 'transit-encryption: .* FAILED .*'}]
+          lacks: [{$jig/regex: 'transit-encryption: FAILED .*'}]
       - manifests: succeeded-assert.yaml

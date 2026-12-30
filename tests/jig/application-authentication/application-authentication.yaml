@@ -1,0 +1,32 @@
+# The claim: a SparkApplication that sets nothing about security in `sparkConf` runs a shuffle on two
+# executors, and its driver's RPC port and the block managers of the driver and of both executors
+# refuse a peer that does not authenticate.
+#
+# The script sends each port an RPC request without the SASL handshake. It requires the refusal of
+# Spark's SASL handler, which sits in front of the RPC handler only with `spark.authenticate`: a
+# closed port, a timeout, an answer or any other error does not count.
+#
+# **Needs a spark-k8s-operator newer than 26.11.0**, which turns on `spark.authenticate` by default.
+dimensions:
+  - spark_version
+
+tasks:
+  - id: run-application
+    timeout: 15m
+    steps:
+      - manifests: application.yaml
+
+  # The phase says only that the script failed. Its log says which check.
+  - id: check-verdict
+    needs: [run-application]
+    timeout: 1m
+    steps:
+      - run:
+          log: {labels: {spark-role: driver, app.kubernetes.io/instance: spark-authentication}}
+          container: spark
+          contains:
+            - 'application-authentication: ok shuffle'
+            - 'application-authentication: ok driver RPC refuses an unauthenticated peer'
+            - 'application-authentication: ok three block managers'
+          lacks: [{$jig/regex: 'application-authentication: FAILED .*'}]
+      - manifests: succeeded-assert.yaml

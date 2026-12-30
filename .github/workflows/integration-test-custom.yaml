@@ -30,7 +30,7 @@ jobs:
 
       - name: Run Integration Test
         id: test
-        uses: stackabletech/actions/run-integration-test@d5c85b3cef351617f19de803812b42b839e20168 # v0.18.4
+        uses: stackabletech/actions/run-integration-test@65257393f0c20b93d5ff3b1e32799e153d25d04f # v0.19.0
         with:
           replicated-api-token: ${{ secrets.REPLICATED_API_TOKEN }}
           otlp-bearer-token: ${{ secrets.OTLP_BEARER_TOKEN }}
@@ -41,7 +41,7 @@ jobs:
 
       - name: Send Notification
         if: ${{ failure() || github.run_attempt > 1 }}
-        uses: stackabletech/actions/send-slack-notification@d5c85b3cef351617f19de803812b42b839e20168 # v0.18.4
+        uses: stackabletech/actions/send-slack-notification@65257393f0c20b93d5ff3b1e32799e153d25d04f # v0.19.0
         with:
           slack-token: ${{ secrets.SLACK_INTEGRATION_TEST_TOKEN }}
           dashboard-url: ${{ steps.test.outputs.dashboard-url }}

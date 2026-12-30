@@ -337,12 +337,21 @@ mod tests {
 
         assert_eq!(pod_specs.len(), 3);
 
+        // Vector runs as a native sidecar, never as a regular container.
         let vector_containers = pod_specs
             .iter()
             .flat_map(|(_, pod_spec)| &pod_spec.containers)
             .filter(|container| container.name == "vector")
             .count();
-        assert_eq!(vector_containers, if enable_vector_agent { 2 } else { 0 });
+        assert_eq!(vector_containers, 0);
+        let vector_sidecars = pod_specs
+            .iter()
+            .flat_map(|(_, pod_spec)| pod_spec.init_containers.iter().flatten())
+            .filter(|container| {
+                container.name == "vector" && container.restart_policy.as_deref() == Some("Always")
+            })
+            .count();
+        assert_eq!(vector_sidecars, if enable_vector_agent { 2 } else { 0 });
 
         pod_specs
     }

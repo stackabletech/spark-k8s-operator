@@ -1,19 +1,23 @@
 # The claim: a PySpark application that fails after doing real work ends `Failed`, and its driver
-# pod terminates although a Vector agent runs beside the Spark container.
+# pod terminates although a Vector agent runs beside the Spark container. The shutdown file the post
+# hook writes does not make the agent restart.
 #
 # The phase is the operator's copy of the driver pod's, which is `Failed` only when the driver's
 # container exits non-zero. Spark images built before stackabletech/docker-images#1595 exit 0
 # whatever the driver did, so with those this case fails on `Succeeded`.
 #
-# The pod reaches a terminal phase only once every container in it has stopped. The entrypoint's
-# post hook tells the Vector agent to shut down after the Spark process exits; without it the agent
-# runs on, the phase never leaves `Running`, and `run-failing-job` fails at its deadline.
+# The agent is a native sidecar, which the kubelet stops with SIGTERM once the Spark container has
+# exited. An agent that stopped on the shutdown file instead would exit while the kubelet still
+# counts the Spark container as running, and be restarted. `stale-shutdown-file` keeps the Spark
+# container running for 90 s after writing the file: such an agent is restarted three times, one
+# that waits for SIGTERM is not restarted. One restart is allowed for unrelated causes, e.g. an OOM
+# kill during startup.
 #
-# `cleanup` keeps no finished driver pod, so check-driver-deleted sees it go at once. **Needs a
-# spark-k8s-operator from release-26.11 on**, whose SparkApplication takes `cleanup`
-# (stackabletech/spark-k8s-operator#808).
-#
-# The Vector agent is on in every run, so the post hook is exercised every time.
+# `cleanup` deletes the `failure-propagation` driver pod at once and keeps the `stale-shutdown-file`
+# one for 10 minutes, so its container statuses can be read. **Needs a spark-k8s-operator from
+# release-26.11 on**, whose SparkApplication takes `cleanup` (stackabletech/spark-k8s-operator#808).
+# `stale-shutdown-file` uses the `vector-aggregator-discovery` ConfigMap from
+# spark-application.yaml.
 dimensions:
   - spark_version
 
@@ -32,3 +36,22 @@ tasks:
     steps:
       # The operator deletes it in the reconcile that sets the terminal phase.
       - manifests: driver-gone.yaml
+
+  - id: submit-stale-shutdown-file
+    needs: [run-failing-job]
+    timeout: 10m
+    steps:
+      - manifests: stale-shutdown-file.yaml
+
+  - id: open-stale-shutdown-file-window
+    needs: [submit-stale-shutdown-file]
+    timeout: 10m
+    steps:
+      - check: ./shutdown_file_while_running.sh {{ namespace }}
+
+  - id: count-vector-restarts
+    needs: [open-stale-shutdown-file-window]
+    timeout: 10m
+    steps:
+      - manifests: stale-shutdown-file-terminal-assert.yaml
+      - run: ./vector_restarts.sh {{ namespace }} 1

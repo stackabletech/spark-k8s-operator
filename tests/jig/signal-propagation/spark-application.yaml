@@ -99,8 +99,8 @@ spec:
           image: {$jig/contains: '/spark-k8s:{{ dimensions.spark_version.version }}-stackable'}
 {%- endif %}
 ---
-# The agent the post hook has to stop, in the pod template the driver is created from. Positional,
-# since a list inside `$jig/yaml` has no schema to key it by.
+# The agent as a native sidecar beside the Spark container, in the pod template the driver is
+# created from. Positional, since a list inside `$jig/yaml` has no schema to key it by.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -111,6 +111,8 @@ data:
   template.yaml:
     $jig/yaml:
       spec:
+        initContainers:
+          - name: vector
+            restartPolicy: Always
         containers:
           - name: spark
-          - name: vector

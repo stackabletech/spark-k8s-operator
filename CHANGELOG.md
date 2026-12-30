@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- BREAKING: Vector runs as a native sidecar in Spark driver, executor and Spark Connect executor
+  Pods. `podOverrides` on `driver` or `executor` that change the `vector` container must list it
+  under `initContainers` ([#822]).
 - Spark Connect security: reduce the permissions of the `spark-connect-clusterrole`.
   Remove access to Secrets and NetworkPolicies, which a Spark Connect server (client mode) does not use ([#823]).
 - Bump `stackable-operator` to 0.124.0 ([#818]).
@@ -29,6 +32,7 @@ All notable changes to this project will be documented in this file.
 
 [#815]: https://github.com/stackabletech/spark-k8s-operator/pull/815
 [#818]: https://github.com/stackabletech/spark-k8s-operator/pull/818
+[#822]: https://github.com/stackabletech/spark-k8s-operator/pull/822
 [#823]: https://github.com/stackabletech/spark-k8s-operator/pull/823
 
 ## [26.7.1] - 2026-12-16

@@ -53,10 +53,10 @@ data:
         with urllib.request.urlopen(f"{rest_api}/applications{path}", timeout=30) as response:
             return json.load(response)
 
-    # The server's block manager and one per executor, lost executors included. Until the block
-    # manager of an executor has registered, its `hostPort` has no port.
+    # The server's block manager and one per active executor. Until the block manager of an executor
+    # has registered, its `hostPort` has no port.
     def registered_block_managers(app_id):
-        host_ports = [executor["hostPort"] for executor in get(f"/{app_id}/allexecutors")]
+        host_ports = [executor["hostPort"] for executor in get(f"/{app_id}/executors")]
         return [
             (host, int(port))
             for host, _, port in (host_port.rpartition(":") for host_port in host_ports)

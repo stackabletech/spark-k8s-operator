@@ -26,12 +26,15 @@ WARNING: `spark.ssl.enabled=true` does not enable RPC encryption; `spark.ssl.rpc
 == Authentication
 
 The operator turns on Spark's shared-secret authentication (`spark.authenticate`) by default for SparkApplications and Spark Connect servers.
-The driver and the executors then accept RPC and block transfer connections only from peers that hold the secret.
+The driver and the executors then refuse RPC requests, including the ones that start a block transfer, from peers that do not hold the secret.
 On Kubernetes Spark generates and propagates the secret itself, so no `spark.authenticate.secret` is needed.
 The driver and the executors log `authentication enabled` when this is active.
 
 Authentication alone does not encrypt the traffic.
 Both transport-encryption options below build on it, so leave it on when you use one of them.
+
+Authentication does not replace network isolation.
+Use a NetworkPolicy to restrict which Pods can reach the ports of the driver and the executors.
 
 The setting does not authenticate the clients of a Spark Connect server either.
 Any client that can reach the server can still run code in it, see xref:usage-guide/spark-connect.adoc#_rbac_and_security[RBAC and security].

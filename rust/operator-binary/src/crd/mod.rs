@@ -2579,9 +2579,17 @@ spec:
         );
     }
 
-    #[test]
-    fn authentication_is_on_by_default() {
-        let command = build_command_with_openlineage(
+    #[rstest]
+    #[case::on_by_default(None, "true")]
+    #[case::spark_conf_wins(Some("false"), "false")]
+    fn authentication_is_passed_to_spark_submit(
+        #[case] spark_conf_override: Option<&str>,
+        #[case] expected: &str,
+    ) {
+        let spark_conf = spark_conf_override
+            .map(|value| format!("\n  sparkConf:\n    spark.authenticate: \"{value}\""))
+            .unwrap_or_default();
+        let yaml = format!(
             indoc! {r#"
                 apiVersion: spark.stackable.tech/v1alpha1
                 kind: SparkApplication
@@ -2592,36 +2600,12 @@ spec:
                   mode: cluster
                   mainApplicationFile: test.py
                   sparkImage:
-                    productVersion: 1.2.3
+                    productVersion: 1.2.3{spark_conf}
             "#},
-            "1.2.3",
+            spark_conf = spark_conf
         );
 
-        assert!(
-            command.contains(r#"--conf "spark.authenticate=true""#),
-            "expected spark.authenticate=true in: {command}"
-        );
-    }
-
-    #[test]
-    fn spark_conf_can_turn_authentication_off() {
-        let command = build_command_with_openlineage(
-            indoc! {r#"
-                apiVersion: spark.stackable.tech/v1alpha1
-                kind: SparkApplication
-                metadata:
-                  name: spark-example
-                  namespace: default
-                spec:
-                  mode: cluster
-                  mainApplicationFile: test.py
-                  sparkImage:
-                    productVersion: 1.2.3
-                  sparkConf:
-                    spark.authenticate: "false"
-            "#},
-            "1.2.3",
-        );
+        let command = build_command_with_openlineage(&yaml, "1.2.3");
 
         assert_eq!(
             1,
@@ -2629,8 +2613,8 @@ spec:
             "the property must be passed exactly once, so that it is unambiguous: {command}"
         );
         assert!(
-            command.contains(r#"--conf "spark.authenticate=false""#),
-            "expected spark.authenticate=false in: {command}"
+            command.contains(&format!(r#"--conf "spark.authenticate={expected}""#)),
+            "expected spark.authenticate={expected} in: {command}"
         );
     }
 
